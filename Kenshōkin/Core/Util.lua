@@ -1,0 +1,110 @@
+local _, ns = ...
+
+ns.Util = {}
+local U = ns.Util
+
+U.DAY = 86400
+U.THIRTY_DAYS = 30 * U.DAY
+U.NINETY_DAYS = 90 * U.DAY
+
+function U.Now()
+  return time()
+end
+
+function U.Trim(value)
+  return (tostring(value or ""):match("^%s*(.-)%s*$"))
+end
+
+function U.SafeName(value)
+  if U.IsSecret(value) or type(value) == "nil" then return nil end
+  local name = U.Trim(value):gsub("|", "")
+  if name == "" or #name > 64 or name:find("[%c;~,]") then return nil end
+  return name
+end
+
+function U.NameKey(value)
+  local name = U.SafeName(value)
+  if not name then return nil end
+  name = name:gsub("%-.+$", " " .. (name:match("%-(.+)$") or ""))
+  name = name:lower():gsub("%-", " "):gsub("%s+", " ")
+  return U.Trim(name)
+end
+
+function U.NameToKey(value) return U.NameKey(value) end
+
+function U.KeyToSpy(key)
+  key = U.NameKey(key)
+  if not key then return nil end
+  return (key:gsub(" ", "-"))
+end
+
+function U.KeyToRealmName(key, realm)
+  local name = U.SafeName(key)
+  if not name then return nil end
+  if realm and realm ~= "" then return name .. "-" .. realm end
+  return name
+end
+
+function U.KeyFromGUID(guid)
+  if U.IsSecret(guid) or type(guid) ~= "string" then return nil end
+  if not GetPlayerInfoByGUID then return nil end
+  local ok, _, _, _, _, _, name, realm = pcall(GetPlayerInfoByGUID, guid)
+  if not ok or type(name) ~= "string" then return nil end
+  if type(realm) == "string" and realm ~= "" then name = name .. "-" .. realm end
+  return U.NameKey(name), U.SafeName(name)
+end
+
+function U.NewID(prefix)
+  return (prefix or "r") .. ":" .. tostring(U.Now()) .. ":" .. tostring(math.random(100000, 999999))
+end
+
+function U.IsSecret(value)
+  return type(issecretvalue) == "function" and issecretvalue(value) and true or false
+end
+
+function U.PlayerName()
+  local name = UnitName and UnitName("player")
+  return U.SafeName(name) or "Unknown"
+end
+
+function U.PlayerKey()
+  return U.NameKey(U.PlayerName()) or "unknown"
+end
+
+function U.FactionCode()
+  local faction = UnitFactionGroup and UnitFactionGroup("player")
+  if faction == "Horde" then return "H" end
+  return "A"
+end
+
+function U.SameCharacter(a, b)
+  local left, right = U.NameKey(a), U.NameKey(b)
+  return left ~= nil and left == right
+end
+
+function U.Sanitize(value, limit)
+  local text = tostring(value or ""):gsub("[%c;~,|:#]", " ")
+  limit = limit or 60
+  if #text > limit then text = text:sub(1, limit) end
+  return text
+end
+
+function U.CopperToGold(copper)
+  copper = math.floor(tonumber(copper) or 0)
+  if copper <= 0 then return "0g" end
+  local gold = math.floor(copper / 10000)
+  local silver = math.floor((copper % 10000) / 100)
+  local rest = copper % 100
+  if silver == 0 and rest == 0 then return gold .. "g" end
+  if rest == 0 then return string.format("%dg %ds", gold, silver) end
+  return string.format("%dg %ds %dc", gold, silver, rest)
+end
+
+function U.Hash(text)
+  local hash = 2166136261
+  text = tostring(text or "")
+  for i = 1, #text do
+    hash = (hash * 16777619 + text:byte(i)) % 4294967296
+  end
+  return string.format("%08x", hash)
+end

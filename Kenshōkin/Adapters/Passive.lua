@@ -1,0 +1,88 @@
+local _, ns = ...
+
+ns.Passive = { prefixes = { WNTD = "WantedDeadOrDead", DeathNote = "DeathNote", HitlistG = "Hitlist", GankYVM = "GankYouVeryMuch" }, buffers = {} }
+local P = ns.Passive
+local MAX_ASSEMBLIES, TIMEOUT = 32, 30
+
+local function guildSender(sender)
+  if type(sender) ~= "string" or ns.Util.IsSecret(sender) or not IsInGuild or not IsInGuild() or not GetGuildRosterInfo then return false end
+  local wanted = ns.Util.NameKey(sender)
+  for index = 1, GetNumGuildMembers and GetNumGuildMembers() or 0 do
+    local name = GetGuildRosterInfo(index)
+    if ns.Util.NameKey(name) == wanted then return true end
+  end
+  return false
+end
+
+local function knownGuildAllows()
+  local db = ns.DB.Get()
+  if not db or not next(db.knownGuilds) then return true end
+  local guild = GetGuildInfo and GetGuildInfo("player")
+  if type(guild) ~= "string" then return false end
+  return db.knownGuilds[ns.Util.NameKey(guild)] ~= nil
+end
+
+function P.Reassemble(prefix, sender, message, pattern)
+  local tag, id, part, total, body = message:match(pattern)
+  part, total = tonumber(part), tonumber(total)
+  if not tag or not id or #id > 24 or not part or not total or total < 1 or total > 24 or part < 1 or part > total then return nil end
+  local now, key = GetTime(), prefix .. "\0" .. sender .. "\0" .. tag .. "\0" .. id
+  for assemblyKey, assembly in pairs(P.buffers) do
+    if now - assembly.at > TIMEOUT then P.buffers[assemblyKey] = nil end
+  end
+  local assembly = P.buffers[key]
+  if not assembly then
+    local count = 0
+    for _ in pairs(P.buffers) do count = count + 1 end
+    if count >= MAX_ASSEMBLIES then return nil end
+    assembly = { parts = {}, total = total, tag = tag, at = now }
+    P.buffers[key] = assembly
+  end
+  if assembly.total ~= total or assembly.tag ~= tag then P.buffers[key] = nil; return nil end
+  if assembly.parts[part] and assembly.parts[part] ~= body then P.buffers[key] = nil; return nil end
+  assembly.parts[part] = body
+  for index = 1, total do if not assembly.parts[index] then return nil end end
+  P.buffers[key] = nil
+  return assembly.tag, table.concat(assembly.parts)
+end
+
+function P.Init()
+  local register = C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix
+  if type(register) == "function" then
+    for prefix in pairs(P.prefixes) do pcall(register, prefix) end
+  end
+end
+
+local function confirmGuild(prefix)
+  local db = ns.DB.Get()
+  local guild = GetGuildInfo and GetGuildInfo("player")
+  if not db or type(guild) ~= "string" then return end
+  local row = db.knownGuilds[ns.Util.NameKey(guild)]
+  if type(row) ~= "table" then return end
+  row.confirmed = ns.Util.Now()
+  if type(row.addons) ~= "table" then row.addons = {} end
+  local addon = P.prefixes[prefix]
+  if addon and row.addons[addon] == nil then row.addons[addon] = true end
+  if ns.Adapter and ns.Adapter.Touch then ns.Adapter.Touch(addon) end
+end
+
+function P.OnMessage(prefix, message, distribution, sender)
+  if not P.prefixes[prefix] or distribution ~= "GUILD" or type(message) ~= "string" or #message > 255 then return end
+  if not guildSender(sender) or not knownGuildAllows() then return end
+  local db = ns.DB.Get()
+  if db then
+    db.stats.lastPassive = { prefix = prefix, sender = sender, at = ns.Util.Now() }
+  end
+  confirmGuild(prefix)
+  if prefix == "HitlistG" then
+    ns.HitlistAdapter.OnMessage(prefix, message, distribution, sender)
+  elseif prefix == "DeathNote" then
+    ns.DeathNoteAdapter.OnMessage(prefix, message, distribution, sender)
+  elseif prefix == "GankYVM" then
+    ns.GankYouAdapter.OnMessage(prefix, message, distribution, sender)
+  elseif prefix == "WNTD" and ns.WantedAdapter.OnGuild then
+    ns.WantedAdapter.OnGuild(message, sender)
+  end
+end
+
+ns.Events.On("CHAT_MSG_ADDON", P.OnMessage)

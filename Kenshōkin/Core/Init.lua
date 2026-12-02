@@ -1,0 +1,61 @@
+local addonName, ns = ...
+ns.name, ns.version = addonName, "0.2.0"
+local frame = CreateFrame("Frame")
+ns.frame = frame
+for _, event in ipairs({
+  "ADDON_LOADED", "PLAYER_LOGIN", "PLAYER_DEAD", "CHAT_MSG_ADDON", "CHAT_MSG_CHANNEL",
+  "NAME_PLATE_UNIT_ADDED", "PLAYER_TARGET_CHANGED", "UPDATE_MOUSEOVER_UNIT",
+  "GROUP_ROSTER_UPDATE", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED",
+  "PLAYER_GUILD_UPDATE", "GUILD_ROSTER_UPDATE", "MAIL_SHOW", "MAIL_SEND_SUCCESS", "MAIL_INBOX_UPDATE",
+}) do frame:RegisterEvent(event) end
+pcall(frame.RegisterEvent, frame, "PARTY_KILL")
+frame:SetScript("OnEvent", function(_, event, ...)
+  if event == "ADDON_LOADED" and ... == addonName then
+    ns.DB.Init()
+    ns.Adapter.Init()
+    ns.Transport.Init()
+    ns.Passive.Init()
+    ns.Channel.Init()
+    ns.BankaiHubAdapter.Init()
+    ns.WantedAdapter.Init()
+    ns.DeathNoteAdapter.Init()
+    ns.HitlistAdapter.Init()
+    ns.GankYouAdapter.Init()
+    ns.HeadHunterAdapter.Init()
+    ns.Spy.Init()
+    if ns.Sightings.Init then ns.Sightings.Init() end
+    if ns.Layer.Init then ns.Layer.Init() end
+    ns.MapBlizzard.Init()
+    ns.MapOpen.Init()
+    ns.Dunning.Init()
+    if ns.MinimapButton then ns.MinimapButton.Init() end
+    if ns.Tooltip then ns.Tooltip.Init() end
+  elseif event == "ADDON_LOADED" then
+    ns.Adapter.Refresh()
+    if ... == "Spy" then ns.Spy.Init() end
+    if ... == "OpenMap" then ns.MapOpen.Init() end
+    if ... == "WantedDeadOrDead" then ns.WantedAdapter.Init() end
+    if ... == "BankaiHub" and ns.Channel.SyncBankai then ns.Channel.SyncBankai() end
+  elseif event == "MAIL_SHOW" and ns.Mail then
+    ns.Mail.OnShow()
+  elseif event == "MAIL_SEND_SUCCESS" and ns.Mail then
+    ns.Mail.OnSendSuccess()
+  elseif event == "MAIL_INBOX_UPDATE" and ns.Mail then
+    ns.Mail.ScanInbox()
+  elseif event == "PARTY_KILL" and ns.Payments and ns.Payments.OnPartyKill then
+    ns.Payments.OnPartyKill(...)
+  elseif event == "PLAYER_DEAD" and ns.DB.Get() then
+    local key = ns.Util.PlayerKey()
+    local stats = ns.DB.Get().stats[key] or {}
+    stats.deaths = (tonumber(stats.deaths) or 0) + 1
+    ns.DB.Get().stats[key] = stats
+  end
+  ns.Events.Emit(event, ...)
+end)
+SLASH_KENSHOKIN1 = "/kk"
+SlashCmdList.KENSHOKIN = function(message) ns.Commands.Run(message or "") end
+BINDING_HEADER_KENSHOKIN = "Kenshōkin"
+BINDING_NAME_KENSHOKIN_TOGGLE = "Toggle window"
+function Kenshokin_Toggle()
+  if ns.MainWindow and ns.MainWindow.Toggle then ns.MainWindow.Toggle() end
+end

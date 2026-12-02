@@ -1,0 +1,318 @@
+local _, ns = ...
+
+ns.Bounties = {}
+local B = ns.Bounties
+local DAY = 86400
+local ACTIVE = { open = true, claimed = true, dispute = true }
+
+local function active(report, now)
+  return type(report) == "table" and ACTIVE[report.state] == true and (tonumber(report.expires) or 0) > (now or ns.Util.Now())
+end
+
+local function recalc(key)
+  if ns.Beri then ns.Beri.Recalculate(key) end
+end
+
+local function validReward(reward)
+  reward = type(reward) == "table" and reward or {}
+  local kind, amount = reward.kind or "none", tonumber(reward.amount) or 0
+  if (kind ~= "gold" and kind ~= "item" and kind ~= "none") or amount < 0 or amount > 2147483647 or amount ~= math.floor(amount) then
+    return nil
+  end
+  local itemID = tonumber(reward.itemID)
+  local count = tonumber(reward.count)
+  if kind == "item" then
+    if not itemID or itemID < 1 or itemID ~= math.floor(itemID) then return nil end
+    count = count or amount
+    if not count or count < 1 or count > 10000 or count ~= math.floor(count) then return nil end
+    amount = 0
+  else
+    itemID, count = nil, nil
+    if kind == "none" then amount = 0 end
+  end
+  return { kind = kind, amount = amount, itemID = itemID, count = count }
+end
+
+local function obligation(report)
+  local reward = report.reward or {}
+  if report.verified ~= true then return false end
+  if reward.kind == "gold" then return reward.amount > 0 end
+  if reward.kind == "item" then return (reward.count or 0) > 0 end
+  return false
+end
+
+local function upgrade(existing, report)
+  if existing.verified and not report.verified then return existing, false end
+  if report.verified and not existing.verified then
+    existing.verified = true
+    existing.passive = false
+  end
+  local incoming = tonumber(report.updated or report.created) or 0
+  local current = tonumber(existing.updated or existing.created) or 0
+  if incoming >= current then
+    existing.note = report.note or existing.note
+    existing.sourceExpires = report.sourceExpires or existing.sourceExpires
+    if report.reward then existing.reward = report.reward end
+    existing.updated = math.max(current, incoming)
+  end
+  existing.payoutObligation = obligation(existing)
+  if ns.Beri then ns.Beri.Credit(existing) end
+  recalc(existing.targetKey)
+  ns.Events.Emit("BOUNTY_CHANGED", existing)
+  return existing, false
+end
+
+local function save(report)
+  local db = ns.DB.Get()
+  local existing = db.reports[report.id]
+  if existing then return upgrade(existing, report) end
+  db.reports[report.id] = report
+  db.bounties[report.id] = report
+  ns.Targets.Touch(report.target, { class = report.class, level = report.level, guild = report.guild })
+  if ns.Beri then ns.Beri.Credit(report) end
+  recalc(report.targetKey)
+  ns.Events.Emit("BOUNTY_CHANGED", report)
+  return report, true
+end
+
+local function bountyFields(report)
+  local reward = report.reward or {}
+  return {
+    report.originRef, report.target, report.poster or "Unknown", reward.kind, reward.amount or 0,
+    report.note or "", report.created, report.expires, report.verified and "1" or "0",
+    reward.itemID or 0, reward.count or 0, report.sourceExpires or 0,
+  }
+end
+
+function B.Post(target, reward, note, origin, originRef, verified, duration)
+  target = ns.Util.SafeName(target)
+  local key = target and ns.Util.NameKey(target)
+  if not key then return nil, "Invalid target name" end
+  if key == ns.Util.PlayerKey() then return nil, "Cannot post a bounty on yourself" end
+  local now, db = ns.Util.Now(), ns.DB.Get()
+  origin = tostring(origin or "kenshokin"):gsub("[^%w_%-]", ""):sub(1, 32)
+  if origin == "" then origin = "kenshokin" end
+  local ref = tostring(originRef or ns.Util.NewID("local")):gsub("[%c:;~,|]", ""):sub(1, 80)
+  local id = origin .. ":" .. ref
+  if db.reports[id] then return db.reports[id], "duplicate" end
+  local normalized = validReward(reward)
+  if not normalized then return nil, "Invalid reward" end
+  duration = tonumber(duration) or 30
+  if duration ~= 7 and duration ~= 14 and duration ~= 30 then return nil, "Invalid duration" end
+  local poster = ns.Util.PlayerName()
+  local report = {
+    id = id, origin = origin, originRef = ref, canonical = ns.Util.PlayerKey() .. ":" .. key .. ":" .. now,
+    target = target, targetKey = key, poster = poster, posterKey = ns.Util.PlayerKey(),
+    reward = normalized, note = ns.Util.Sanitize(note, 60), created = now, expires = now + duration * DAY,
+    sourceExpires = now + duration * DAY, state = "open", verified = verified == true, passive = false,
+    faction = ns.Util.FactionCode(), beriEventID = origin .. ":" .. ref,
+  }
+  report.payoutObligation = obligation(report)
+  local saved = save(report)
+  if ns.Transport then ns.Transport.Send("BOUNTY", bountyFields(saved)) end
+  if ns.Spy and ns.Spy.AddForReport then ns.Spy.AddForReport(saved) end
+  return saved
+end
+
+function B.ImportWire(fields, sender)
+  if type(fields) ~= "table" or #fields ~= 12 or type(fields[1]) ~= "string" or #fields[1] > 80 then return false end
+  local target = ns.Util.SafeName(fields[2])
+  local poster = ns.Util.SafeName(fields[3]) or "Unknown"
+  local kind, amount = fields[4], tonumber(fields[5])
+  local created, expires = tonumber(fields[7]), tonumber(fields[8])
+  local now = ns.Util.Now()
+  if not target or not amount or amount < 0 or amount > 2147483647 then return false end
+  if kind ~= "gold" and kind ~= "item" and kind ~= "none" then return false end
+  if not created or created > now + 300 or not expires or expires > created + 30 * DAY or expires <= now then return false end
+  if fields[9] ~= "0" and fields[9] ~= "1" then return false end
+  local itemID, count = tonumber(fields[10]) or 0, tonumber(fields[11]) or 0
+  local reward = { kind = kind, amount = amount, itemID = itemID > 0 and itemID or nil, count = count > 0 and count or nil }
+  if kind == "item" and not validReward(reward) then return false end
+  local ref = fields[1]
+  local report = {
+    id = "kenshokin:" .. ref, origin = "kenshokin", originRef = ref,
+    canonical = ns.Util.NameKey(poster) .. ":" .. ns.Util.NameKey(target) .. ":" .. created,
+    target = target, targetKey = ns.Util.NameKey(target), poster = poster, posterKey = ns.Util.NameKey(poster),
+    reward = validReward(reward), note = ns.Util.Sanitize(fields[6], 60), created = created, expires = expires,
+    sourceExpires = (tonumber(fields[12]) or 0) > 0 and tonumber(fields[12]) or nil,
+    state = "open", verified = false, passive = true, sourceSender = sender,
+    beriEventID = "kenshokin:" .. ref,
+  }
+  if not report.reward then return false end
+  report.payoutObligation = false
+  local _, inserted = save(report)
+  return inserted
+end
+
+function B.Import(report)
+  if type(report) ~= "table" then return false end
+  report.target = ns.Util.SafeName(report.target)
+  if not report.target then return false end
+  report.targetKey = ns.Util.NameKey(report.target)
+  report.origin = tostring(report.origin or "unknown"):gsub("[^%w_%-]", ""):sub(1, 32)
+  report.originRef = tostring(report.originRef or report.id or ns.Util.NewID(report.origin)):gsub("[%c:;~,|]", ""):sub(1, 80)
+  if report.origin == "" or report.originRef == "" then return false end
+  report.id = report.origin .. ":" .. report.originRef
+  report.created = tonumber(report.created) or ns.Util.Now()
+  local now = ns.Util.Now()
+  if report.created > now + 300 then return false end
+  local cap = report.created + 30 * DAY
+  local requested = tonumber(report.expires) or cap
+  report.sourceExpires = tonumber(report.sourceExpires) or requested
+  if requested < report.created then requested = cap end
+  report.expires = math.min(cap, requested)
+  if report.expires <= now then return false end
+  report.poster = ns.Util.SafeName(report.poster) or "Unknown"
+  report.posterKey = ns.Util.NameKey(report.poster)
+  report.canonical = (report.posterKey or "unknown") .. ":" .. report.targetKey .. ":" .. report.created
+  report.reward = validReward(report.reward)
+  if not report.reward then return false end
+  report.note = ns.Util.Sanitize(report.note, 60)
+  report.beriEventID = report.origin .. ":" .. report.originRef
+  if report.faction ~= "A" and report.faction ~= "H" then report.faction = nil end
+  local existing = ns.DB.Get().reports[report.id]
+  local keepState = { open = true, claimed = true, paid = true, expired = true, void = true, declined = true, dispute = true }
+  if not existing then
+    if not keepState[report.state] then report.state = "open" end
+    report.verified = report.verified == true and report.passive ~= true
+    report.payoutObligation = obligation(report)
+  end
+  local _, inserted = save(report)
+  return inserted
+end
+
+function B.ForTarget(key)
+  local now = ns.Util.Now()
+  for _, report in pairs(ns.DB.Get().reports) do
+    if report.targetKey == key and active(report, now) then return true end
+  end
+  return false
+end
+
+function B.List()
+  B.Sweep()
+  local out, now = {}, ns.Util.Now()
+  for _, report in pairs(ns.DB.Get().reports) do
+    if active(report, now) then out[#out + 1] = report end
+  end
+  return out
+end
+
+function B.HasReward(report)
+  local reward = type(report) == "table" and report.reward or {}
+  if reward.kind == "gold" and (tonumber(reward.amount) or 0) > 0 then return true end
+  if reward.kind == "item" and (tonumber(reward.count) or 0) > 0 then return true end
+  return false
+end
+
+function B.Delete(reportID)
+  local db = ns.DB.Get()
+  local report = db and db.reports[reportID]
+  if not report then return false end
+  local key = report.targetKey
+  db.reports[reportID] = nil
+  recalc(key)
+  ns.Events.Emit("BOUNTY_CHANGED", report)
+  return true
+end
+
+function B.Settle(targetKey, hunter, quiet)
+  local db, now = ns.DB.Get(), ns.Util.Now()
+  local hunterName = ns.Util.SafeName(hunter) or ns.Util.PlayerName()
+  local hunterKey = ns.Util.NameKey(hunterName)
+  if not db or not targetKey or not hunterKey then return false end
+  local open = {}
+  for _, report in pairs(db.reports) do
+    if report.targetKey == targetKey and report.state == "open" and active(report, now) then
+      open[#open + 1] = report
+    end
+  end
+  if #open == 0 then return false end
+  if ns.Beri then ns.Beri.CollectTarget(targetKey, hunterName) end
+  for _, report in ipairs(open) do
+    report.hunter, report.hunterKey, report.claimedAt, report.updated = hunterName, hunterKey, now, now
+    if not quiet and ns.Transport then ns.Transport.Send("CLAIM", { report.id, hunterName, now }) end
+    if B.HasReward(report) then
+      report.state = "claimed"
+      report.expires = math.max(tonumber(report.expires) or 0, now + 7 * DAY)
+      if ns.Dunning then ns.Dunning.OnClaim(report) end
+      ns.Events.Emit("CLAIM_CHANGED", report)
+    else
+      db.reports[report.id] = nil
+      ns.Events.Emit("BOUNTY_CHANGED", report)
+    end
+  end
+  recalc(targetKey)
+  return true
+end
+
+function B.Sweep()
+  local now = ns.Util.Now()
+  for _, report in pairs(ns.DB.Get().reports) do
+    if report.state == "open" and (tonumber(report.expires) or 0) <= now then
+      report.state, report.updated = "expired", now
+      recalc(report.targetKey)
+      ns.Events.Emit("BOUNTY_CHANGED", report)
+    end
+  end
+end
+
+function B.SetState(reportID, state, actor)
+  local db = ns.DB.Get()
+  local report = db.reports[reportID]
+  local actorKey = ns.Util.NameKey(actor or ns.Util.PlayerName())
+  if not report or not actorKey then return false end
+  if state == "withdrawn" then state = "void" end
+  local poster = actorKey == report.posterKey
+  local now = ns.Util.Now()
+  if state == "void" then
+    if not poster or report.state ~= "open" then return false end
+  elseif state == "declined" then
+    if not poster or (report.state ~= "claimed" and report.state ~= "dispute") then return false end
+    local stats = db.stats[report.hunterKey] or {}
+    if report.hunterKey then
+      stats.bogus = (tonumber(stats.bogus) or 0) + 1
+      db.stats[report.hunterKey] = stats
+    end
+  elseif state == "dispute" then
+    if not poster or report.state ~= "claimed" then return false end
+    report.disputeUntil = now + 7 * DAY
+  elseif state == "claimed" then
+    if report.state ~= "open" or poster then return false end
+    local stats = db.stats[actorKey]
+    if stats and (tonumber(stats.bogus) or 0) >= 3 then return false end
+    return B.Settle(report.targetKey, actor or ns.Util.PlayerName(), false)
+  elseif state == "paid" then
+    if not poster or (report.state ~= "claimed" and report.state ~= "dispute") then return false end
+    report.paidAt = now
+  else
+    return false
+  end
+  report.state, report.updated = state, now
+  recalc(report.targetKey)
+  ns.Events.Emit("BOUNTY_CHANGED", report)
+  return true
+end
+
+function B.NoteSource(origin, originRef, sourceState, verified)
+  local report = ns.DB.Get().reports[tostring(origin) .. ":" .. tostring(originRef)]
+  if not report then return false end
+  report.sourceState = sourceState
+  if verified then report.verified, report.passive = true, false end
+  if report.verified and (sourceState == "paid" or sourceState == "declined" or sourceState == "void") then
+    if sourceState == "paid" and (report.state == "claimed" or report.state == "dispute" or report.state == "open") then
+      report.state, report.paidAt, report.payConfidence = "paid", ns.Util.Now(), "source"
+    elseif sourceState == "void" and report.state == "open" then
+      report.state = "void"
+    elseif sourceState == "declined" and (report.state == "claimed" or report.state == "dispute") then
+      report.state = "declined"
+    end
+  end
+  report.payoutObligation = obligation(report)
+  recalc(report.targetKey)
+  ns.Events.Emit("BOUNTY_CHANGED", report)
+  return true
+end
+
+function B.Fields(report) return bountyFields(report) end
+function B.RecalculateTarget(key) recalc(key) end

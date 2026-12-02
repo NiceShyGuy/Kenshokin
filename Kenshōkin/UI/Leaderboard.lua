@@ -1,0 +1,3 @@
+local _, ns = ...
+ns.LeaderboardUI = {}
+function ns.LeaderboardUI.Rows(period) return ns.Beri.Leaderboard(period) end

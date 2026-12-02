@@ -1,0 +1,56 @@
+## Interface: 16001
+## Title: Kenshōkin ( Bounty / Wanted )
+## Notes: Unified world-PvP bounty board for WoW Forever
+## Category: PvP
+## X-Category: PvP
+## Author: Kenshōkin contributors
+## Version: 0.1.0
+## SavedVariables: KenshōkinDB, KenshokinDB
+## SavedVariablesPerCharacter: KenshōkinCharDB, KenshokinCharDB
+## OptionalDeps: Spy, LayerSwap, OpenMap, WantedDeadOrDead, HeadHunter, BankaiHub, DeathNote, Hitlist, GankYouVeryMuch
+
+Libs\Libs.xml
+Core\Init.lua
+Core\Events.lua
+Core\Util.lua
+Core\DB.lua
+Net\Protocol.lua
+Net\Presence.lua
+Net\Gossip.lua
+Net\CatchUp.lua
+Data\Targets.lua
+Data\Berī.lua
+Data\Bounties.lua
+Data\Sightings.lua
+Adapters\Adapter.lua
+Net\Transport.lua
+Adapters\Passive.lua
+Adapters\Channel.lua
+Adapters\Spy.lua
+Adapters\Wanted.lua
+Adapters\HeadHunter.lua
+Adapters\BankaiHub.lua
+Adapters\DeathNote.lua
+Adapters\Hitlist.lua
+Adapters\GankYou.lua
+World\Layer.lua
+World\Heat.lua
+Map\Pins.lua
+Map\Blizzard.lua
+Map\OpenMap.lua
+Pay\Ledger.lua
+Pay\Mail.lua
+Pay\Dunning.lua
+Locales\enUS.lua
+UI\Theme.lua
+UI\Popup.lua
+UI\BountyBoard.lua
+UI\Targets.lua
+UI\Leaderboard.lua
+UI\Blacklist.lua
+UI\Settings.lua
+UI\Discord.lua
+UI\MainWindow.lua
+UI\Minimap.lua
+UI\Tooltip.lua
+UI\Commands.lua

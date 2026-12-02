@@ -1,0 +1,236 @@
+local _, ns = ...
+
+ns.DB = {}
+local D = ns.DB
+
+local SV_ACCOUNT = "KenshōkinDB"
+local SV_CHAR = "KenshōkinCharDB"
+local LEGACY_ACCOUNT = "KenshokinDB"
+local LEGACY_CHAR = "KenshokinCharDB"
+local SCHEMA = 3
+local TABLES = {
+  "bounties", "targets", "reports", "bans", "peers", "spySeen", "spyOurs",
+  "sightings", "claims", "mailQueue", "knownGuilds", "stats", "assemblies",
+}
+
+local function tableOrEmpty(parent, key)
+  if type(parent[key]) ~= "table" then parent[key] = {} end
+  return parent[key]
+end
+
+local function bind(primary, legacy)
+  local current, old = rawget(_G, primary), rawget(_G, legacy)
+  if type(current) == "table" and (current.schema or next(current)) then
+    rawset(_G, legacy, current)
+    return current
+  end
+  if type(old) == "table" then
+    rawset(_G, primary, old)
+    return old
+  end
+  current = {}
+  rawset(_G, primary, current)
+  rawset(_G, legacy, current)
+  return current
+end
+
+local function defaults(settings)
+  local values = {
+    unverified = "grey", popup = true, spyBridge = true, sync = true, sort = "beri",
+    guildSync = false, guildDiscovery = false, groupSync = true, sound = false, flash = false,
+    heatMap = true, mapWindow = "30d", bankaiChannel = true, bankaiLanes = true,
+    shareSightings = true, privacyCoords = false, sawIntro = false,
+  }
+  for key, value in pairs(values) do
+    if settings[key] == nil then settings[key] = value end
+  end
+  settings.sync = true
+  if settings.unverified ~= "show" and settings.unverified ~= "grey" and settings.unverified ~= "hide" then
+    settings.unverified = "grey"
+  end
+  if settings.mapWindow ~= "all" and settings.mapWindow ~= "30d" and settings.mapWindow ~= "7d" and settings.mapWindow ~= "session" then
+    settings.mapWindow = "30d"
+  end
+end
+
+local function scrubReports(reports)
+  local dropped = 0
+  for id, report in pairs(reports) do
+    if type(id) ~= "string" or type(report) ~= "table" or type(report.target) ~= "string" then
+      reports[id] = nil
+      dropped = dropped + 1
+    end
+  end
+  return dropped
+end
+
+function D.Account()
+  return bind(SV_ACCOUNT, LEGACY_ACCOUNT)
+end
+
+function D.Character()
+  return bind(SV_CHAR, LEGACY_CHAR)
+end
+
+function D.Init()
+  local db = D.Account()
+  local charDB = D.Character()
+  local recovered = false
+  if type(db.schema) ~= "number" and db.schema ~= nil then
+    db.schema = nil
+    recovered = true
+  end
+  local hadData = db.schema ~= nil or next(db.reports or {}) ~= nil or next(db.bounties or {}) ~= nil
+  for _, key in ipairs(TABLES) do tableOrEmpty(db, key) end
+  local beri = tableOrEmpty(db, "beri")
+  tableOrEmpty(beri, "events")
+  tableOrEmpty(beri, "ledger")
+  local settings = tableOrEmpty(db, "settings")
+  defaults(settings)
+  tableOrEmpty(charDB, "spy")
+  tableOrEmpty(charDB, "spyBaseline")
+  if scrubReports(db.reports) > 0 then recovered = true end
+  db.bounties = db.reports
+  db.schema = SCHEMA
+  db.sessionStart = db.sessionStart or ns.Util.Now()
+  db.boot = (tonumber(db.boot) or 0) + 1
+  D.data = db
+  D.char = charDB
+  D.persisted = hadData
+  D.recovered = recovered
+  return db
+end
+
+function D.Get() return D.data end
+function D.Char() return D.char end
+function D.Persisted() return D.persisted == true end
+
+local function encodeString(value)
+  return '"' .. value:gsub('[\\"\r\n]', function(char)
+    if char == "\\" then return "\\\\" end
+    if char == '"' then return '\\"' end
+    return string.format("\\%03d", char:byte())
+  end) .. '"'
+end
+
+local function encode(value, depth, seen)
+  if depth > 8 then return nil end
+  local kind = type(value)
+  if kind == "string" then
+    if #value > 4000 then return nil end
+    return encodeString(value)
+  elseif kind == "number" then
+    if value ~= value or value == math.huge or value == -math.huge then return nil end
+    return tostring(value)
+  elseif kind == "boolean" then
+    return value and "true" or "false"
+  elseif kind ~= "table" then
+    return nil
+  end
+  if seen[value] then return nil end
+  seen[value] = true
+  local keys = {}
+  for key in pairs(value) do
+    if type(key) ~= "string" then return nil end
+    keys[#keys + 1] = key
+  end
+  table.sort(keys)
+  local parts = {}
+  for _, key in ipairs(keys) do
+    local encodedKey, encodedValue = encode(key, depth + 1, seen), encode(value[key], depth + 1, seen)
+    if not encodedKey or not encodedValue then return nil end
+    parts[#parts + 1] = encodedKey .. ":" .. encodedValue
+  end
+  return "{" .. table.concat(parts, ",") .. "}"
+end
+
+local function parse(text, index)
+  local char = text:sub(index, index)
+  if char == '"' then
+    local out, i = "", index + 1
+    while i <= #text do
+      local bite = text:sub(i, i)
+      if bite == '"' then return out, i + 1 end
+      if bite == "\\" then
+        local nextChar = text:sub(i + 1, i + 1)
+        if nextChar == "\\" or nextChar == '"' then
+          out = out .. nextChar
+          i = i + 2
+        else
+          local digits = text:sub(i + 1, i + 3)
+          if not digits:match("^%d%d%d$") then return nil end
+          out = out .. string.char(tonumber(digits))
+          i = i + 4
+        end
+      else
+        out = out .. bite
+        i = i + 1
+      end
+    end
+    return nil
+  elseif text:sub(index, index + 3) == "true" then
+    return true, index + 4
+  elseif text:sub(index, index + 4) == "false" then
+    return false, index + 5
+  elseif char == "{" then
+    local object, i = {}, index + 1
+    if text:sub(i, i) == "}" then return object, i + 1 end
+    while i <= #text do
+      local key, value
+      key, i = parse(text, i)
+      if type(key) ~= "string" or text:sub(i, i) ~= ":" then return nil end
+      value, i = parse(text, i + 1)
+      if value == nil and text:sub(i or 1, i or 1) == "" then return nil end
+      object[key] = value
+      local mark = text:sub(i, i)
+      if mark == "}" then return object, i + 1 end
+      if mark ~= "," then return nil end
+      i = i + 1
+    end
+    return nil
+  end
+  local number = text:match("^-?%d+%.?%d*", index)
+  if not number then return nil end
+  return tonumber(number), index + #number
+end
+
+function D.Export()
+  if not D.data then return nil end
+  local snapshot = {}
+  for key, value in pairs(D.data) do
+    if key ~= "bounties" then snapshot[key] = value end
+  end
+  local payload = encode(snapshot, 0, {})
+  if not payload or #payload > 100000 then return nil end
+  return "K2:" .. payload
+end
+
+function D.Import(serialized)
+  if type(serialized) ~= "string" or #serialized > 100000 then return false end
+  local data
+  if serialized:sub(1, 3) == "K2:" then
+    local parsed, index = parse(serialized, 4)
+    if type(parsed) ~= "table" or index ~= #serialized + 1 then return false end
+    data = parsed
+  elseif serialized:sub(1, 3) == "K1:" and C_EncodingUtil and type(C_EncodingUtil.DeserializeCBOR) == "function" then
+    local ok, decoded = pcall(C_EncodingUtil.DeserializeCBOR, serialized:sub(4))
+    if not ok or type(decoded) ~= "table" then return false end
+    data = decoded
+  else
+    return false
+  end
+  if type(data.reports) ~= "table" and type(data.bounties) ~= "table" and type(data.settings) ~= "table" then
+    return false
+  end
+  rawset(_G, SV_ACCOUNT, data)
+  rawset(_G, LEGACY_ACCOUNT, data)
+  D.Init()
+  local incoming = {}
+  for id, report in pairs(D.data.reports) do incoming[id] = report end
+  D.data.reports = {}
+  D.data.bounties = D.data.reports
+  for _, report in pairs(incoming) do
+    if ns.Bounties and ns.Bounties.Import then ns.Bounties.Import(report) end
+  end
+  return true
+end
