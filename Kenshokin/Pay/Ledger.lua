@@ -36,7 +36,16 @@ function P.ImportClaim(fields, sender)
   if not report or not ns.Util.SameCharacter(fields[2], sender) or not claimedAt then return false end
   if math.abs(ns.Util.Now() - claimedAt) > 300 then return false end
   if report.state == "open" then ns.Bounties.Settle(report.targetKey, sender, true) end
-  return ns.DB.Get().reports[fields[1]] ~= nil or true
+  if ns.Beri and report.targetKey then
+    local db = ns.DB.Get()
+    local key = ns.Util.NameKey(sender)
+    local id = "remote-claim:" .. key .. ":" .. fields[1]
+    if key and not db.beri.ledger[id] then
+      local amount = ns.Beri.ForReport(report)
+      if amount > 0 then db.beri.ledger[id] = { t=claimedAt, hunterKey=key, name=sender, targetKey=report.targetKey, amount=amount, kind="claim" } end
+    end
+  end
+  return true
 end
 
 local function finishPaid(report, confidence, quiet)

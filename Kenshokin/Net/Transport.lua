@@ -171,6 +171,8 @@ local function handle(kind, fields, sender, distribution, faction, nested)
   local key = remember(sender, kind .. ":" .. table.concat(fields, ";"))
   if not key then return end
   T.AddRecipient(sender, kind == "PRESENCE" or kind == "HELLO")
+  if kind == "SCORE" then if ns.Beri then ns.Beri.ImportScore(fields, sender) end; return true, key end
+  if kind == "SCORE_QUERY" then if ns.Beri then ns.Beri.PublishLeaderboard(sender) end; return true, key end
   if kind == "BOUNTY" then
     ns.Bounties.ImportWire(fields, sender)
   elseif kind == "SIGHTING" then
@@ -185,6 +187,7 @@ local function handle(kind, fields, sender, distribution, faction, nested)
     T.Send("PRESENCE", { ns.Util.PlayerName(), ns.Util.Now() }, sender, true)
     if ns.CatchUp then ns.CatchUp.Offer(sender, 0) end
     T.Send("QUERY", { 0, 50 }, sender, true)
+    T.Send("SCORE_QUERY", { ns.Util.Now() }, sender, true)
   elseif kind == "PRESENCE" then
     if ns.Presence and ns.Presence.Apply then ns.Presence.Apply(fields, sender)
     else T.AddRecipient(fields[1] or sender, true) end

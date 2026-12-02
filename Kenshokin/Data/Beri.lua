@@ -2,7 +2,6 @@ local _, ns = ...
 
 ns.Beri = {}
 local B = ns.Beri
-local NINETY_DAYS = 90 * 86400
 
 local function activeState(report)
   return report.state == "open" or report.state == "claimed" or report.state == "dispute"
@@ -129,6 +128,7 @@ function B.CollectTarget(targetKey, hunterName)
     }
   end
   syncTarget(targetKey)
+  if ns.Transport and ns.Transport.Send then B.PublishLeaderboard() end
   return amount
 end
 
@@ -144,6 +144,39 @@ function B.Prune()
       db.beri.ledger[id] = nil
     end
   end
+end
+
+function B.PurgeLeaderboard()
+  local db = ns.DB.Get()
+  if not db then return false end
+  db.beri.ledger, db.beri.remote = {}, {}
+  for key in pairs(db.targets or {}) do syncTarget(key) end
+  return true
+end
+
+function B.ImportScore(fields, sender)
+  if type(fields) ~= "table" or #fields ~= 3 then return false end
+  local name, amount, at = ns.Util.SafeName(fields[1]), tonumber(fields[2]), tonumber(fields[3])
+  if not name or not amount or amount < 0 or amount ~= math.floor(amount) or amount > 2147483647 or not at or at > ns.Util.Now() + 300 or not ns.Util.SameCharacter(name, sender) then return false end
+  local key = ns.Util.NameKey(sender)
+  if not key then return false end
+  local db = ns.DB.Get(); db.beri.remote = db.beri.remote or {}
+  db.beri.remote[key] = { name=name, amount=amount, t=at, sender=key }
+  return true
+end
+
+function B.PublishLeaderboard(target)
+  if not ns.Transport then return false end
+  local sums, names = {}, {}
+  for _, entry in pairs(ns.DB.Get().beri.ledger) do
+    if entry.kind == "claim" and entry.hunterKey then
+      sums[entry.hunterKey] = (sums[entry.hunterKey] or 0) + (tonumber(entry.amount) or 0)
+      names[entry.hunterKey] = entry.name or entry.hunterKey
+    end
+  end
+  local n = 0
+  for key, amount in pairs(sums) do if ns.Transport.Send("SCORE", {names[key],amount,ns.Util.Now()},target,true) then n=n+1 end end
+  return n
 end
 
 function B.Leaderboard(period, guildOnly)

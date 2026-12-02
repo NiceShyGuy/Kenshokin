@@ -1,64 +1,30 @@
 local _, ns = ...
-
 ns.MinimapButton = {}
 local M = ns.MinimapButton
-
-local function onClick(_, mouse)
-  if mouse == "RightButton" and ns.MainWindow.ShowTab then ns.MainWindow.ShowTab(7)
-  else ns.MainWindow.Toggle() end
+local function click(_, button)
+  if button == "RightButton" and ns.MainWindow then ns.MainWindow.ShowTab(3) elseif ns.MainWindow then ns.MainWindow.Toggle() end
 end
-
-local function onTooltip(tip)
-  tip:AddLine("Kenshokin")
-  tip:AddLine("Left click opens the board. Right click opens settings.", 1, 1, 1)
-end
-
-local function nativeButton()
+local function tooltip(tip) tip:AddLine("Kenshokin"); tip:AddLine("Left-click: bounty board",1,1,1); tip:AddLine("Right-click: settings",1,1,1) end
+local function makeNative()
   if M.button or not Minimap then return end
-  local button = CreateFrame("Button", "KenshokinMinimapButton", Minimap)
-  button:SetSize(31, 31)
-  button:SetFrameStrata("MEDIUM")
-  button:SetPoint("TOPLEFT", Minimap, "TOPLEFT", -12, -40)
-  button:SetNormalTexture("Interface\\Icons\\INV_Misc_Coin_01")
-  button:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
-  button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-  button:SetScript("OnClick", onClick)
-  button:SetScript("OnEnter", function(self)
-    if not GameTooltip then return end
-    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-    onTooltip(GameTooltip)
-    GameTooltip:Show()
-  end)
-  button:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
-  M.button = button
+  local b=CreateFrame("Button","KenshokinMinimapButton",Minimap)
+  b:SetSize(34,34); b:SetFrameStrata("MEDIUM"); b:SetFrameLevel(Minimap:GetFrameLevel()+8); b:SetPoint("TOPLEFT",Minimap,"TOPLEFT",-12,-40)
+  b:SetNormalTexture("Interface\\Icons\\INV_Misc_Coin_01"); b:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+  b:RegisterForClicks("LeftButtonUp","RightButtonUp"); b:SetScript("OnClick",click)
+  b:SetScript("OnEnter",function(self) if GameTooltip then GameTooltip:SetOwner(self,"ANCHOR_LEFT"); tooltip(GameTooltip); GameTooltip:Show() end end)
+  b:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
+  M.button=b
 end
-
 function M.Init()
-  local db = ns.DB.Get()
-  if not db or not Minimap then return end
-  if type(db.minimap) ~= "table" then db.minimap = { hide = false } end
-  local stub = LibStub
-  local broker = stub and stub("LibDataBroker-1.1", true)
-  local icon = stub and stub("LibDBIcon-1.0", true)
+  local db=ns.DB.Get(); if not db then return false end
+  db.minimap=type(db.minimap)=="table" and db.minimap or {hide=false}
+  local stub=LibStub
+  local broker=stub and stub("LibDataBroker-1.1",true); local icon=stub and stub("LibDBIcon-1.0",true)
   if broker and icon then
-    if not M.data then
-      M.data = broker:NewDataObject("Kenshokin", {
-        type = "launcher",
-        icon = "Interface\\Icons\\INV_Misc_Coin_01",
-        OnClick = onClick,
-        OnTooltipShow = onTooltip,
-      })
-    end
-    if not icon:IsRegistered("Kenshokin") then
-      local ok = pcall(icon.Register, icon, "Kenshokin", M.data, db.minimap)
-      if ok then
-        M.lib = true
-        return
-      end
-    else
-      M.lib = true
-      return
-    end
+    M.data=M.data or broker:NewDataObject("Kenshokin",{type="launcher",icon="Interface\\Icons\\INV_Misc_Coin_01",OnClick=click,OnTooltipShow=tooltip})
+    if not icon:IsRegistered("Kenshokin") then pcall(icon.Register,icon,"Kenshokin",M.data,db.minimap) end
+    if icon:IsRegistered("Kenshokin") then M.lib=true; return true end
   end
-  nativeButton()
+  makeNative(); if M.button then M.button:Show(); return true end
+  return false
 end

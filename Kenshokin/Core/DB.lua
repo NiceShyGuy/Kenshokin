@@ -37,7 +37,7 @@ end
 local function defaults(settings)
   local values = {
     unverified = "grey", popup = true, spyBridge = true, sync = true, sort = "beri",
-    guildSync = false, guildDiscovery = false, groupSync = true, sound = false, flash = false,
+    guildSync = false, guildDiscovery = false, groupSync = true, sound = true, flash = true,
     heatMap = true, mapWindow = "30d", bankaiChannel = true, bankaiLanes = true,
     shareSightings = true, privacyCoords = false, sawIntro = false,
   }
@@ -85,6 +85,7 @@ function D.Init()
   local beri = tableOrEmpty(db, "beri")
   tableOrEmpty(beri, "events")
   tableOrEmpty(beri, "ledger")
+  tableOrEmpty(beri, "remote")
   local settings = tableOrEmpty(db, "settings")
   defaults(settings)
   tableOrEmpty(charDB, "spy")

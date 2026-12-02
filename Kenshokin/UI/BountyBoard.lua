@@ -79,17 +79,16 @@ function ns.BountyBoard.Rows(sortBy, filters)
   return out
 end
 
-local function stamp(epoch)
-  if type(epoch) ~= "number" or epoch <= 0 or type(date) ~= "function" then return "unseen" end
-  return date("%m-%d %H:%M", epoch)
-end
-
 local function place(key)
   local target = ns.Targets and ns.Targets.Get and ns.Targets.Get(key)
-  if not target then return "", nil end
-  local zone = target.zone or (target.lastSighting and target.lastSighting.zoneName) or ""
-  local seen = target.lastSighting and target.lastSighting.t
-  return zone, seen
+  local sighting = target and target.lastSighting
+  if type(sighting) ~= "table" then return "" end
+  local zone = sighting.zoneName or sighting.zone or target.zone
+  if not zone or zone == "" then return "" end
+  if type(sighting.x) == "number" and type(sighting.y) == "number" then
+    return string.format("%s · %.1f, %.1f", zone, sighting.x * 100, sighting.y * 100)
+  end
+  return zone
 end
 
 function ns.BountyBoard.Lines(sortBy, filters, expanded)
@@ -97,11 +96,11 @@ function ns.BountyBoard.Lines(sortBy, filters, expanded)
   local lines = {}
   for _, row in ipairs(ns.BountyBoard.Rows(sortBy, filters)) do
     local open = expanded[row.targetKey] == true
-    local zone, seen = place(row.targetKey)
-    local where = zone ~= "" and zone or "zone unknown"
+    local where = place(row.targetKey)
+    local suffix = where ~= "" and (" · " .. where) or ""
     lines[#lines + 1] = {
       kind = "target", record = row,
-      label = string.format("%s %s  %d Beri  %d posts  pay %s  %s  seen %s  %s", open and "v" or ">", row.target, row.beri, #row.reports, ns.Util.CopperToGold(row.gold), where, stamp(seen), row.trust or ""),
+      label = string.format("%s %s · %d Beri · %d posts · %s%s", open and "▾" or "▸", row.target, row.beri, #row.reports, ns.Util.CopperToGold(row.gold), suffix),
     }
     if open then
       for _, report in ipairs(row.reports) do
@@ -115,7 +114,7 @@ function ns.BountyBoard.Lines(sortBy, filters, expanded)
         end
         lines[#lines + 1] = {
           kind = "report", record = report,
-          label = string.format("    %s · %s · %s", report.poster or "?", offer, report.state or ""),
+          label = string.format("    %s · %s · %s · %s", report.poster or report.owner or report.author or "Unknown poster", report.origin or "unknown source", offer, report.state or ""),
         }
       end
     end

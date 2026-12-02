@@ -110,7 +110,6 @@ function B.Post(target, reward, note, origin, originRef, verified, duration)
   report.payoutObligation = obligation(report)
   local saved = save(report)
   if ns.Transport then ns.Transport.Send("BOUNTY", bountyFields(saved)) end
-  if ns.Spy and ns.Spy.AddForReport then ns.Spy.AddForReport(saved) end
   return saved
 end
 
@@ -214,6 +213,16 @@ function B.Delete(reportID)
   recalc(key)
   ns.Events.Emit("BOUNTY_CHANGED", report)
   return true
+end
+
+function B.PurgeOrigin(origin)
+  local db, changed, keys = ns.DB.Get(), 0, {}
+  for id, report in pairs(db.reports) do
+    if report.origin == origin then db.reports[id], db.bounties[id] = nil, nil; keys[report.targetKey] = true; changed = changed + 1 end
+  end
+  for key in pairs(keys) do recalc(key) end
+  if changed > 0 then ns.Events.Emit("BOUNTY_CHANGED") end
+  return changed
 end
 
 function B.Settle(targetKey, hunter, quiet)
