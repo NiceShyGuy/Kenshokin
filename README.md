@@ -1,4 +1,4 @@
-# Kenshōkin (Bounty / Wanted)
+# Kenshōkin ( Bounty / Wanted )
 
 World PvP bounty board for WoW: Forever.
 

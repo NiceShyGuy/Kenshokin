@@ -36,7 +36,7 @@
 - Payment mail is filled only at an open mailbox. Sending mail does not mark a bounty paid. A verified reward left unpaid for 7 days is deleted and the poster is banned. Dispute pauses that clock.
 - Added a minimap launcher, MIT `LICENSE`, and static tests for banking, the vault, bad packets, and HeadHunter’s poster line.
 - Not checked inside the WoW Forever client. `docs/phase0.md` lists each in-client question as unmeasured.
-- Created the user-facing README with title `Kenshōkin (Bounty / Wanted)`, support, Discord, and Ko-fi information.
+- Created the user-facing README with title `Kenshōkin ( Bounty / Wanted )`, support, Discord, and Ko-fi information.
 - Added the initial addon tree and TOC.
 - Added `/kk` with bounty, leaderboard, and settings tabs.
 - Added basic bounty records, encounter tracking, the Spy bridge, transport scaffolding, and a BankaiHub text heuristic.
