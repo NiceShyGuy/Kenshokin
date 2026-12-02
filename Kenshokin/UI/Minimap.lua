@@ -9,7 +9,7 @@ local function onClick(_, mouse)
 end
 
 local function onTooltip(tip)
-  tip:AddLine("Kenshōkin")
+  tip:AddLine("Kenshokin")
   tip:AddLine("Left click opens the board. Right click opens settings.", 1, 1, 1)
 end
 
@@ -42,15 +42,15 @@ function M.Init()
   local icon = stub and stub("LibDBIcon-1.0", true)
   if broker and icon then
     if not M.data then
-      M.data = broker:NewDataObject("Kenshōkin", {
+      M.data = broker:NewDataObject("Kenshokin", {
         type = "launcher",
         icon = "Interface\\Icons\\INV_Misc_Coin_01",
         OnClick = onClick,
         OnTooltipShow = onTooltip,
       })
     end
-    if not icon:IsRegistered("Kenshōkin") then
-      local ok = pcall(icon.Register, icon, "Kenshōkin", M.data, db.minimap)
+    if not icon:IsRegistered("Kenshokin") then
+      local ok = pcall(icon.Register, icon, "Kenshokin", M.data, db.minimap)
       if ok then
         M.lib = true
         return

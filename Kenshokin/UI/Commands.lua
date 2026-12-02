@@ -14,7 +14,7 @@ function ns.Commands.DumpText()
     return n
   end
   local lines = {
-    string.format("Kenshōkin %s schema %s persisted %s reports %d peers %d", ns.version or "?", tostring(db and db.schema), tostring(ns.DB and ns.DB.Persisted()), count(db and db.reports), count(db and db.peers)),
+    string.format("Kenshokin %s schema %s persisted %s reports %d peers %d", ns.version or "?", tostring(db and db.schema), tostring(ns.DB and ns.DB.Persisted()), count(db and db.reports), count(db and db.peers)),
   }
   if ns.Adapter and ns.Adapter.Lines then
     ns.Adapter.Init()
@@ -41,7 +41,7 @@ function ns.Commands.Phase0Text()
   say("OpenMapAPI " .. tostring(type(api) == "table") .. " IsStitched callable " .. tostring(type(api) == "table" and type(api.IsStitched) == "function") .. " call-ok " .. tostring(stitched == true))
   local panel = _G.LayerSwapPanel
   say("LayerSwapPanel " .. tostring(type(panel) == "table") .. " layer field " .. tostring(type(panel) == "table" and panel.layer ~= nil))
-  say("SavedVariables, KenshōkinNet delivery, and BankaiHub channel delivery still need two clients.")
+  say("SavedVariables, KenshokinNet delivery, and BankaiHub channel delivery still need two clients.")
   return table.concat(lines, "\n")
 end
 
@@ -66,60 +66,60 @@ function ns.Commands.Run(text)
     local action, name = rest:match("^(%S+)%s*(.-)$")
     action = action and action:lower() or ""
     if action == "clear" and name ~= "" then
-      print(ns.BlacklistUI.Remove(name) and "Kenshōkin: ban cleared." or "Kenshōkin: name not banned.")
+      print(ns.BlacklistUI.Remove(name) and "Kenshokin: ban cleared." or "Kenshokin: name not banned.")
     elseif action == "list" or action == "" then
       local any = false
       for key, ban in pairs(ns.BlacklistUI.Rows() or {}) do
         if type(ban) == "table" then
           any = true
-          print(string.format("Kenshōkin: ban %s — %s", ban.name or key, ban.reason or ""))
+          print(string.format("Kenshokin: ban %s — %s", ban.name or key, ban.reason or ""))
         end
       end
-      if not any then print("Kenshōkin: no bans.") end
+      if not any then print("Kenshokin: no bans.") end
       show(5)
     else
       show(5)
     end
   elseif command == "spy" then
-    if extra == "off" then ns.SettingsUI.Set("spyBridge", false); print("Kenshōkin: Spy bridge off.")
-    elseif extra == "on" then ns.SettingsUI.Set("spyBridge", true); print("Kenshōkin: Spy bridge on.")
+    if extra == "off" then ns.SettingsUI.Set("spyBridge", false); print("Kenshokin: Spy bridge off.")
+    elseif extra == "on" then ns.SettingsUI.Set("spyBridge", true); print("Kenshokin: Spy bridge on.")
     else
       local loaded = C_AddOns and C_AddOns.IsAddOnLoaded and C_AddOns.IsAddOnLoaded("Spy")
-      print(string.format("Kenshōkin: Spy bridge is %s. Spy loaded: %s.", tostring(ns.SettingsUI.Get("spyBridge")), tostring(loaded == true)))
+      print(string.format("Kenshokin: Spy bridge is %s. Spy loaded: %s.", tostring(ns.SettingsUI.Get("spyBridge")), tostring(loaded == true)))
     end
   elseif command == "dispute" then
     if rest == "" or not ns.Payments or not ns.Payments.Dispute then
-      print("Kenshōkin: /kk dispute <bountyID>")
+      print("Kenshokin: /kk dispute <bountyID>")
     else
-      print(ns.Payments.Dispute(rest) and "Kenshōkin: dispute opened for 7 days." or "Kenshōkin: that bounty cannot be disputed.")
+      print(ns.Payments.Dispute(rest) and "Kenshokin: dispute opened for 7 days." or "Kenshokin: that bounty cannot be disputed.")
     end
   elseif command == "layer" then
     local label, source = ns.Layer.Current()
-    print(string.format("Kenshōkin: %s (%s).", label, source or "unread"))
+    print(string.format("Kenshokin: %s (%s).", label, source or "unread"))
   elseif command == "map" then
     if extra == "off" or extra == "on" then ns.SettingsUI.Set("heatMap", extra == "on") end
-    print("Kenshōkin: heat map is " .. tostring(ns.SettingsUI.Get("heatMap")) .. ".")
+    print("Kenshokin: heat map is " .. tostring(ns.SettingsUI.Get("heatMap")) .. ".")
   elseif command == "popup" then
     if extra == "off" or extra == "on" then ns.SettingsUI.Set("popup", extra == "on") end
-    print("Kenshōkin: popup is " .. tostring(ns.SettingsUI.Get("popup")) .. ".")
+    print("Kenshokin: popup is " .. tostring(ns.SettingsUI.Get("popup")) .. ".")
   elseif command == "sync" then
     ns.Transport.Send("HELLO", { ns.Util.PlayerName(), ns.Util.Now() })
-    print("Kenshōkin: sync hello queued.")
+    print("Kenshokin: sync hello queued.")
   elseif command == "adapters" then
     ns.Adapter.Init()
-    for _, line in ipairs(ns.Adapter.Lines()) do print("Kenshōkin: " .. line) end
+    for _, line in ipairs(ns.Adapter.Lines()) do print("Kenshokin: " .. line) end
   elseif command == "export" then
     local value = ns.DB.Export()
-    if value then ns.Discord.Copy(value) else print("Kenshōkin: export unavailable.") end
+    if value then ns.Discord.Copy(value) else print("Kenshokin: export unavailable.") end
   elseif command == "import" and rest ~= "" then
-    print(ns.DB.Import(rest) and "Kenshōkin: data imported." or "Kenshōkin: invalid export string.")
+    print(ns.DB.Import(rest) and "Kenshokin: data imported." or "Kenshokin: invalid export string.")
   elseif command == "phase0" then
-    print("Kenshōkin phase0:\n" .. ns.Commands.Phase0Text())
+    print("Kenshokin phase0:\n" .. ns.Commands.Phase0Text())
   elseif command == "dump" then
     print(ns.Commands.DumpText())
   else
     local help = ns.Locale and ns.Locale("HELP") or "post, board, heat, top, ban list, ban clear, spy, dispute, layer, map, popup, sync, adapters, dump, export, import, phase0."
-    print("Kenshōkin: /kk " .. help)
+    print("Kenshokin: /kk " .. help)
     ns.MainWindow.Toggle()
   end
   if ns.Transport and ns.Transport.Flush then ns.Transport.Flush() end

@@ -19,7 +19,7 @@ local function lineFor(unit)
     end
   end
   local layer = ns.Layer and ns.Layer.Current and select(1, ns.Layer.Current()) or "Layer unknown"
-  return string.format("Kenshōkin: %s · %d Berī · %s", ns.Util.CopperToGold(gold), beri, layer or "Layer unknown")
+  return string.format("Kenshokin: %s · %d Beri · %s", ns.Util.CopperToGold(gold), beri, layer or "Layer unknown")
 end
 
 function ns.Tooltip.Init()

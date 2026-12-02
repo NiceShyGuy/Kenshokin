@@ -101,13 +101,13 @@ function ns.BountyBoard.Lines(sortBy, filters, expanded)
     local where = zone ~= "" and zone or "zone unknown"
     lines[#lines + 1] = {
       kind = "target", record = row,
-      label = string.format("%s %s  %d Berī  %d posts  pay %s  %s  seen %s  %s", open and "v" or ">", row.target, row.beri, #row.reports, ns.Util.CopperToGold(row.gold), where, stamp(seen), row.trust or ""),
+      label = string.format("%s %s  %d Beri  %d posts  pay %s  %s  seen %s  %s", open and "v" or ">", row.target, row.beri, #row.reports, ns.Util.CopperToGold(row.gold), where, stamp(seen), row.trust or ""),
     }
     if open then
       for _, report in ipairs(row.reports) do
         local reward = report.reward or {}
         local paid = report.state == "paid"
-        local offer = "Berī only"
+        local offer = "Beri only"
         if reward.kind == "gold" and (tonumber(reward.amount) or 0) > 0 then
           offer = ns.Util.CopperToGold(reward.amount) .. (paid and " · reward paid" or " · unclaimed reward")
         elseif reward.kind == "item" and (tonumber(reward.count) or 0) > 0 then

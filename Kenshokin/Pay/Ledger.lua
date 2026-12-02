@@ -64,7 +64,7 @@ end
 
 function P.NoteInbox(sender, subject, money)
   if type(subject) ~= "string" then return false end
-  local id = subject:match("Kenshōkin bounty%s+(.+)")
+  local id = subject:match("Kenshokin bounty%s+(.+)")
   local report = id and ns.DB.Get().reports[id]
   if not report then return false end
   report.inboxMatch = { sender = sender, money = money, at = ns.Util.Now() }
@@ -141,7 +141,7 @@ function P.Instructions(report)
   local reward = "no gold reward"
   if report.reward and report.reward.kind == "gold" then reward = ns.Util.CopperToGold(report.reward.amount)
   elseif report.reward and report.reward.kind == "item" then reward = "item " .. tostring(report.reward.itemID) .. " x" .. tostring(report.reward.count or 1) end
-  local confidence = report.verified and "Reward is from a verified source." or "Reward is unverified. Kenshōkin does not collect it."
+  local confidence = report.verified and "Reward is from a verified source." or "Reward is unverified. Kenshokin does not collect it."
   return table.concat({
     "How to claim payment",
     "Claim ID: " .. tostring(report.id),
@@ -154,6 +154,6 @@ function P.Instructions(report)
     "3. Mark Payment received only after the mail arrives.",
     "Discord (optional): https://discord.gg/aP9CjWE",
     "Proof channel: https://discord.com/channels/384123053593853954/1577351135000400083",
-    "Kenshōkin cannot upload a screenshot or force payment.",
+    "Kenshokin cannot upload a screenshot or force payment.",
   }, "\n")
 end

@@ -40,7 +40,7 @@ local function refresh()
   if not GetNumDisplayChannels or not GetChannelDisplayInfo then return end
   for index = 1, GetNumDisplayChannels() do
     local name, _, channelID = GetChannelDisplayInfo(index)
-    if isBankaiChannel(name) or name == "KenshōkinNet" then channels[channelID or index] = name end
+    if isBankaiChannel(name) or name == "KenshokinNet" then channels[channelID or index] = name end
   end
 end
 

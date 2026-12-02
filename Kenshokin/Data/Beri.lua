@@ -33,7 +33,7 @@ function B.Counts(report)
   return not (event and event.claimed)
 end
 
--- The bounty score is 100 Berī for each poster who still has a live unclaimed bounty.
+-- The bounty score is 100 Beri for each poster who still has a live unclaimed bounty.
 -- Another bounty from that same poster adds nothing.
 local function syncTarget(key)
   if not key then return 0 end

@@ -84,7 +84,7 @@ function P.Show(target, sighting)
   if sighting.x and sighting.y then coords = string.format("  %.1f, %.1f", sighting.x * 100, sighting.y * 100) end
   frame.targetKey = target.key
   frame.title:SetText("BOUNTY SPOTTED")
-  frame.body:SetText(string.format("%s\n%d Berī · %d open\n%s%s\nSeen by %s", target.name or "Unknown", target.beri or 0, reports, where, coords, sighting.by or "you"))
+  frame.body:SetText(string.format("%s\n%d Beri · %d open\n%s%s\nSeen by %s", target.name or "Unknown", target.beri or 0, reports, where, coords, sighting.by or "you"))
   P.track = function()
     if C_Map and C_Map.SetUserWaypoint and sighting.mapID and sighting.x and sighting.y and CreateVector2D then
       pcall(C_Map.SetUserWaypoint, { uiMapID = sighting.mapID, position = CreateVector2D(sighting.x, sighting.y) })

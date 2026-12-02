@@ -76,7 +76,7 @@ local boardFilters = { faction = "any", origin = "any", state = "any", reward = 
 local sortButton = CreateFrame("Button", nil, pages[1], "UIPanelButtonTemplate")
 sortButton:SetSize(110, 22)
 sortButton:SetPoint("LEFT", boardQuery, "RIGHT", 8, 0)
-sortButton:SetText("Sort: Berī")
+sortButton:SetText("Sort: Beri")
 local claimButton = CreateFrame("Button", nil, pages[1], "UIPanelButtonTemplate")
 claimButton:SetSize(90, 22)
 claimButton:SetPoint("LEFT", sortButton, "RIGHT", 8, 0)
@@ -205,7 +205,7 @@ local settingsNote = pages[7]:CreateFontString(nil, "OVERLAY", "GameFontHighligh
 settingsNote:SetPoint("BOTTOMLEFT", 12, 12)
 settingsNote:SetWidth(760)
 settingsNote:SetJustifyH("LEFT")
-settingsNote:SetText("Posts go out as chat lines on KenshōkinNet when you click or use a slash command. Kenshōkin does not send whispers, guild chat, party chat, or raid chat. Unverified gold is shown with ~ and is not a payout. Mail is filled only while a mailbox is open. Kenshōkin never sends mail for you.")
+settingsNote:SetText("Posts go out as chat lines on KenshokinNet when you click or use a slash command. Kenshokin does not send whispers, guild chat, party chat, or raid chat. Unverified gold is shown with ~ and is not a payout. Mail is filled only while a mailbox is open. Kenshokin never sends mail for you.")
 
 local postName = CreateFrame("EditBox", nil, pages[7], "InputBoxTemplate")
 postName:SetSize(140, 22)
@@ -285,7 +285,7 @@ end)
 actionButton("Client check", 364, function()
   local text = ns.Commands.Phase0Text()
   statusLine:SetText(text)
-  print("Kenshōkin phase0:\n" .. text)
+  print("Kenshokin phase0:\n" .. text)
 end)
 local importBox = CreateFrame("EditBox", nil, pages[7], "InputBoxTemplate")
 importBox:SetSize(360, 22)
@@ -297,8 +297,8 @@ importButton:SetPoint("LEFT", importBox, "RIGHT", 8, 0)
 importButton:SetText("Import")
 importButton:SetScript("OnClick", function()
   local text = importBox:GetText() or ""
-  if text == "" then print("Kenshōkin: paste an export string first."); return end
-  print(ns.DB.Import(text) and "Kenshōkin: data imported." or "Kenshōkin: invalid export string.")
+  if text == "" then print("Kenshokin: paste an export string first."); return end
+  print(ns.DB.Import(text) and "Kenshokin: data imported." or "Kenshokin: invalid export string.")
   importBox:SetText("")
   M.Refresh()
 end)
@@ -310,7 +310,7 @@ local function selectReport(report)
   selected = report
   if not report then return end
   local share = ns.Beri and ns.Beri.ForReport(report) or 0
-  detail:SetText(string.format("%s by %s · %s · %s · +%d Berī · %s", report.target, report.poster or "?", ns.Theme.Reward(report), report.state, share, report.note or ""))
+  detail:SetText(string.format("%s by %s · %s · %s · +%d Beri · %s", report.target, report.poster or "?", ns.Theme.Reward(report), report.state, share, report.note or ""))
 end
 
 function M.RefreshBounties()
@@ -330,7 +330,7 @@ end
 function M.RefreshLeaderboard()
   local rows = {}
   for index, row in ipairs(ns.Beri.Leaderboard(period, guildOnly)) do
-    rows[#rows + 1] = { label = string.format("%d. %s — %d Berī", index, row.name or row.key, row.amount), record = row }
+    rows[#rows + 1] = { label = string.format("%d. %s — %d Beri", index, row.name or row.key, row.amount), record = row }
   end
   paint(leaderList, rows)
 end
@@ -358,33 +358,33 @@ function M.RefreshTargets()
     local zone = target.zone or (target.lastSighting and target.lastSighting.zoneName) or ""
     local bars = sparkline(target)
     rows[#rows + 1] = {
-      label = string.format("%s — %d Berī — %d/%d%s — %s %s", target.name, target.beri or 0, target.kills or 0, target.deaths or 0, kos, bars, zone),
+      label = string.format("%s — %d Beri — %d/%d%s — %s %s", target.name, target.beri or 0, target.kills or 0, target.deaths or 0, kos, bars, zone),
       record = target,
     }
   end
   paint(targetList, rows, function(line, button)
     if button == "RightButton" then
       if not ns.Spy or not ns.Spy.Toggle then
-        print("Kenshōkin: Spy toggle is unavailable.")
+        print("Kenshokin: Spy toggle is unavailable.")
         return
       end
       local ok, state = ns.Spy.Toggle(line.record.name)
       if ok and state == "on" then
-        print("Kenshōkin: Spy KOS added for " .. line.record.name .. ".")
+        print("Kenshokin: Spy KOS added for " .. line.record.name .. ".")
       elseif ok and state == "off" then
-        print("Kenshōkin: Spy KOS removed for " .. line.record.name .. ".")
+        print("Kenshokin: Spy KOS removed for " .. line.record.name .. ".")
       elseif state == "player" then
-        print("Kenshōkin: that Spy entry was added outside Kenshōkin, so it stays.")
+        print("Kenshokin: that Spy entry was added outside Kenshokin, so it stays.")
       elseif state == "removed" then
-        print("Kenshōkin: Spy already dropped that entry, so it stays off.")
+        print("Kenshokin: Spy already dropped that entry, so it stays off.")
       elseif state == "absent" then
-        print("Kenshōkin: Spy is not loaded.")
+        print("Kenshokin: Spy is not loaded.")
       elseif state == "excluded" then
-        print("Kenshōkin: friends, guildmates, and ignored names stay off the KOS list.")
+        print("Kenshokin: friends, guildmates, and ignored names stay off the KOS list.")
       elseif state == "bridge" then
-        print("Kenshōkin: turn the Spy bridge on in Settings first.")
+        print("Kenshokin: turn the Spy bridge on in Settings first.")
       else
-        print("Kenshōkin: Spy KOS was not changed.")
+        print("Kenshokin: Spy KOS was not changed.")
       end
       M.RefreshTargets()
       return
@@ -487,7 +487,7 @@ function M.Refresh()
   frame.TitleText:SetText(L("TITLE") .. " — " .. (ns.Adapter.header or "") .. (ns.DB.Persisted() and "" or " · restore from vault if this save is empty"))
   if db and not db.settings.sawIntro then
     db.settings.sawIntro = true
-    print("Kenshōkin: sources that are not installed still show an install line. Unverified reports do not create a gold debt.")
+    print("Kenshokin: sources that are not installed still show an install line. Unverified reports do not create a gold debt.")
   end
 end
 
@@ -504,7 +504,7 @@ end
 
 sortButton:SetScript("OnClick", function()
   sortKey = sortKey == "beri" and "gold" or "beri"
-  sortButton:SetText(sortKey == "gold" and "Sort: gold" or "Sort: Berī")
+  sortButton:SetText(sortKey == "gold" and "Sort: gold" or "Sort: Beri")
   M.RefreshBounties()
 end)
 boardQuery:SetScript("OnTextChanged", function() M.RefreshBounties() end)
@@ -512,12 +512,12 @@ targetQuery:SetScript("OnTextChanged", function() M.RefreshTargets() end)
 claimButton:SetScript("OnClick", function()
   if not selected then return end
   local report, err = ns.Payments.Claim(selected.id)
-  if not report then print("Kenshōkin: " .. tostring(err)); return end
+  if not report then print("Kenshokin: " .. tostring(err)); return end
   if report == true then
-    print("Kenshōkin: Berī collected and the score is now 0. That post had no reward, so it was removed.")
+    print("Kenshokin: Beri collected and the score is now 0. That post had no reward, so it was removed.")
   else
     ns.Discord.Copy(ns.Payments.Instructions(report))
-    print("Kenshōkin: Berī collected and the score is now 0. Reward posts stay until the reward is confirmed.")
+    print("Kenshokin: Beri collected and the score is now 0. Reward posts stay until the reward is confirmed.")
   end
   if ns.Transport and ns.Transport.Flush then ns.Transport.Flush() end
   M.Refresh()
@@ -527,12 +527,12 @@ copyButton:SetScript("OnClick", function()
 end)
 disputeButton:SetScript("OnClick", function()
   if not selected or not ns.Payments or not ns.Payments.Dispute then return end
-  print(ns.Payments.Dispute(selected.id) and "Kenshōkin: dispute opened for 7 days." or "Kenshōkin: that bounty cannot be disputed.")
+  print(ns.Payments.Dispute(selected.id) and "Kenshokin: dispute opened for 7 days." or "Kenshokin: that bounty cannot be disputed.")
   M.Refresh()
 end)
 paidButton:SetScript("OnClick", function()
   if not selected or not ns.Payments or not ns.Payments.ConfirmReceived then return end
-  print(ns.Payments.ConfirmReceived(selected.id) and "Kenshōkin: reward confirmed. The post was removed." or "Kenshōkin: that reward cannot be confirmed.")
+  print(ns.Payments.ConfirmReceived(selected.id) and "Kenshokin: reward confirmed. The post was removed." or "Kenshokin: that reward cannot be confirmed.")
   selected = nil
   M.Refresh()
 end)
@@ -582,7 +582,7 @@ end)
 leaderCopy:SetScript("OnClick", function()
   local text = ns.Discord.LeaderboardText(period, ns.Beri.Leaderboard(period, guildOnly))
   ns.Discord.Copy(text)
-  print("Kenshōkin: leaderboard placed in chat for copying.")
+  print("Kenshokin: leaderboard placed in chat for copying.")
 end)
 flagButton:SetScript("OnClick", function()
   guildFlagIndex = guildFlagIndex % #guildFlagNames + 1
@@ -599,9 +599,9 @@ postButton:SetScript("OnClick", function()
     reward = { kind = "none", amount = 0 }
   end
   local report, err = ns.Bounties.Post(postName:GetText(), reward, postNote:GetText(), "kenshokin", nil, true, postDays)
-  if not report then print("Kenshōkin: " .. tostring(err)); return end
+  if not report then print("Kenshokin: " .. tostring(err)); return end
   postName:SetText("")
-  print("Kenshōkin: report posted for " .. report.target)
+  print("Kenshokin: report posted for " .. report.target)
   M.ShowTab(1)
 end)
 for _, event in ipairs({ "BOUNTY_CHANGED", "CLAIM_CHANGED", "BOUNTY_SPOTTED" }) do

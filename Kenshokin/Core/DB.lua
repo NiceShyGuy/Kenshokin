@@ -3,8 +3,8 @@ local _, ns = ...
 ns.DB = {}
 local D = ns.DB
 
-local SV_ACCOUNT = "KenshōkinDB"
-local SV_CHAR = "KenshōkinCharDB"
+local SV_ACCOUNT = "KenshokinDB"
+local SV_CHAR = "KenshokinCharDB"
 local LEGACY_ACCOUNT = "KenshokinDB"
 local LEGACY_CHAR = "KenshokinCharDB"
 local SCHEMA = 3

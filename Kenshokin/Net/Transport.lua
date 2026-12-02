@@ -26,7 +26,7 @@ function T.Classify(result)
   return "rejected"
 end
 
-T.CHANNEL = "KenshōkinNet"
+T.CHANNEL = "KenshokinNet"
 T.MARK = "#KK "
 local SAY_MAX = 3
 

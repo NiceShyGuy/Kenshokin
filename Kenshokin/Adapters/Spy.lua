@@ -103,7 +103,7 @@ function S.AddForReport(report)
   if db.KOSData[key] or (db.IgnoreData and db.IgnoreData[key]) then return false end
   local ours = charTable("spy")
   if not ours then return false end
-  ours[key] = { addedAt = ns.Util.Now(), bountyID = report.id, reason = report.note or "Kenshōkin bounty" }
+  ours[key] = { addedAt = ns.Util.Now(), bountyID = report.id, reason = report.note or "Kenshokin bounty" }
   local added, result = pcall(spy.AddKOSData, spy, key)
   if not added or result == false then ours[key] = nil; return false end
   if type(spy.UpdatePlayerStatus) == "function" then

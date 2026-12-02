@@ -98,7 +98,7 @@ function M.Init()
   end
   if type(api.RegisterMenuToggle) == "function" then
     pcall(api.RegisterMenuToggle, api, "Kenshokin", {
-      id = "kenshokin.heat", label = "Kenshōkin heat", section = "Other addons",
+      id = "kenshokin.heat", label = "Kenshokin heat", section = "Other addons",
       get = function()
         local settings = ns.DB.Get() and ns.DB.Get().settings
         return not settings or settings.heatMap ~= false

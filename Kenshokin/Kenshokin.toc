@@ -1,13 +1,13 @@
 ## Interface: 16001
-## Title: Kenshōkin ( Bounty / Wanted )
+## Title: Kenshokin ( Bounty / Wanted )
 ## Notes: Unified world-PvP bounty board for WoW Forever
 ## Category: PvP
 ## X-Category: PvP
-## IconTexture: Interface/AddOns/Kenshōkin/Icon
+## IconTexture: Interface/AddOns/Kenshokin/Icon
 ## Author: NiceShyGuy
 ## Version: 0.1.0
-## SavedVariables: KenshōkinDB, KenshokinDB
-## SavedVariablesPerCharacter: KenshōkinCharDB, KenshokinCharDB
+## SavedVariables: KenshokinDB, KenshokinDB
+## SavedVariablesPerCharacter: KenshokinCharDB, KenshokinCharDB
 ## OptionalDeps: Spy, LayerSwap, OpenMap, WantedDeadOrDead, HeadHunter, BankaiHub, DeathNote, Hitlist, GankYouVeryMuch
 
 Libs\Libs.xml
@@ -20,7 +20,7 @@ Net\Presence.lua
 Net\Gossip.lua
 Net\CatchUp.lua
 Data\Targets.lua
-Data\Berī.lua
+Data\Beri.lua
 Data\Bounties.lua
 Data\Sightings.lua
 Adapters\Adapter.lua

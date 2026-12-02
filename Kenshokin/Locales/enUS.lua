@@ -1,7 +1,7 @@
 local _, ns = ...
 
 ns.L = {
-  TITLE = "Kenshōkin ( Bounty / Wanted )",
+  TITLE = "Kenshokin ( Bounty / Wanted )",
   HELP = "post, board, heat, top, ban list, ban clear, spy, dispute, layer, map, popup, sync, adapters, dump, export, import, phase0.",
   Board = "Board",
   Targets = "Targets",

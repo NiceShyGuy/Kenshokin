@@ -54,7 +54,7 @@ frame:SetScript("OnEvent", function(_, event, ...)
 end)
 SLASH_KENSHOKIN1 = "/kk"
 SlashCmdList.KENSHOKIN = function(message) ns.Commands.Run(message or "") end
-BINDING_HEADER_KENSHOKIN = "Kenshōkin"
+BINDING_HEADER_KENSHOKIN = "Kenshokin"
 BINDING_NAME_KENSHOKIN_TOGGLE = "Toggle window"
 function Kenshokin_Toggle()
   if ns.MainWindow and ns.MainWindow.Toggle then ns.MainWindow.Toggle() end

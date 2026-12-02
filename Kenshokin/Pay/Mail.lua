@@ -4,7 +4,7 @@ ns.Mail = {}
 local M = ns.Mail
 
 function M.Subject(reportID)
-  return ("Kenshōkin bounty %s"):format(tostring(reportID or ""):sub(1, 64))
+  return ("Kenshokin bounty %s"):format(tostring(reportID or ""):sub(1, 64))
 end
 
 function M.Queue(name, subject, copper, reportID, kind)
@@ -36,7 +36,7 @@ end
 
 function M.OnShow()
   local ok, err = M.Prefill()
-  if not ok and err then print("Kenshōkin: " .. err) end
+  if not ok and err then print("Kenshokin: " .. err) end
 end
 
 function M.OnSendSuccess()
@@ -49,7 +49,7 @@ function M.ScanInbox()
   local count = GetInboxNumItems()
   for index = 1, count or 0 do
     local _, _, sender, subject, money = GetInboxHeaderInfo(index)
-    if type(subject) == "string" and subject:find("Kenshōkin bounty", 1, true) then
+    if type(subject) == "string" and subject:find("Kenshokin bounty", 1, true) then
       ns.Events.Emit("MAIL_MATCH", sender, subject, money, index)
     end
   end

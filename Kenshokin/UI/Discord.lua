@@ -14,13 +14,13 @@ function ns.Discord.ClaimText(report)
     layer = tostring(target.lastSighting.layer)
   end
   return table.concat({
-    "**BOUNTY CLAIM — Kenshōkin**",
+    "**BOUNTY CLAIM — Kenshokin**",
     "",
     "Target:   " .. tostring(report.target or "unknown") .. classLine,
     "Poster:   " .. tostring(report.poster or "unknown"),
     "Hunter:   " .. tostring(report.hunter or ns.Util.PlayerName()),
     "Reward:   " .. ns.Theme.Reward(report),
-    "Berī:     " .. tostring(target and target.beri or 0),
+    "Beri:     " .. tostring(target and target.beri or 0),
     "Bounty:   " .. tostring(report.id or "unknown"),
     "Zone:     " .. tostring(target and (target.zone or (target.lastSighting and target.lastSighting.zoneName)) or "unknown") .. " · " .. layer,
     "Killed:   " .. date("%Y-%m-%d %H:%M", report.claimedAt or ns.Util.Now()),
@@ -32,12 +32,12 @@ function ns.Discord.ClaimText(report)
 end
 
 function ns.Discord.LeaderboardText(period, rows)
-  local lines = { "**Kenshōkin — " .. tostring(period or "week") .. "**", "" }
+  local lines = { "**Kenshokin — " .. tostring(period or "week") .. "**", "" }
   if type(rows) ~= "table" or #rows == 0 then
     lines[#lines + 1] = "No scores in this window."
   else
     for index, row in ipairs(rows) do
-      lines[#lines + 1] = string.format("%d. %s — %d Berī", index, tostring(row.name or row.key or "?"), tonumber(row.amount) or 0)
+      lines[#lines + 1] = string.format("%d. %s — %d Beri", index, tostring(row.name or row.key or "?"), tonumber(row.amount) or 0)
     end
   end
   return table.concat(lines, "\n")
