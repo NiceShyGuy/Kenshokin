@@ -49,6 +49,9 @@ local function upgrade(existing, report)
   end
   local incoming = tonumber(report.updated or report.created) or 0
   local current = tonumber(existing.updated or existing.created) or 0
+  if (not existing.poster or existing.poster == "WantedDeadOrDead" or existing.poster == "Unknown") and report.poster and report.poster ~= "WantedDeadOrDead" then
+    existing.poster = report.poster
+  end
   if incoming >= current then
     existing.note = report.note or existing.note
     existing.sourceExpires = report.sourceExpires or existing.sourceExpires

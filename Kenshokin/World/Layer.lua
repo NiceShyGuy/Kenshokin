@@ -31,25 +31,75 @@ function L.MarkTransfer()
   seen = {}
 end
 
-local function labelFrom(object, field)
-  local text = object and object[field]
-  if not text or type(text.GetText) ~= "function" then return nil end
-  if text.IsShown and not text:IsShown() then return nil end
-  local ok, value = pcall(text.GetText, text)
-  if ok and type(value) == "string" and value ~= "" and value ~= "Current layer" and value ~= "New layer" then
-    return value
+local function zoneText()
+  if type(GetRealZoneText) == "function" then
+    local ok, z = pcall(GetRealZoneText)
+    if ok and type(z) == "string" and z ~= "" and not ns.Util.IsSecret(z) then return z end
   end
   return nil
 end
 
+local function isPlaceholder(value)
+  if type(value) ~= "string" or value == "" then return true end
+  local low = value:lower()
+  if low:find("unknown", 1, true) or low:find("detecting", 1, true) or low:find("flight", 1, true) then return true end
+  if value == "Current layer" or value == "New layer" then return true end
+  return false
+end
+
+local function labelFrom(object, field)
+  local text = object and object[field]
+  if not text or type(text.GetText) ~= "function" then return nil end
+  local ok, value = pcall(text.GetText, text)
+  if ok and not isPlaceholder(value) then return value end
+  return nil
+end
+
 function L.Current()
-  local panel = labelFrom(_G.LayerSwapPanel, "layer") or labelFrom(_G.LayerSwapMini, "text")
-  if panel then return panel, "layerswap" end
-  if L.Private() then return "Layer unknown", "private" end
-  for _, id in pairs(canonical) do
-    if id then return tostring(id), "shared" end
+  local z = zoneText()
+  local panel = labelFrom(_G.LayerSwapPanel, "layer")
+  local detail = labelFrom(_G.LayerSwapPanel, "detail")
+  if panel then
+    if detail and detail:find(" - ", 1, true) then
+      local id, dz = detail:match("^(.-)%s+%-%s+(.+)$")
+      if id and dz then return panel .. " (" .. id .. ") - " .. dz, "layerswap" end
+    end
+    return z and (panel .. " - " .. z) or panel, "layerswap"
   end
-  return "Layer unknown", nil
+  if detail then
+    local id, dz = detail:match("^(.-)%s+%-%s+(.+)$")
+    if id and dz then
+      return "Layer " .. id .. " - " .. dz, "layerswap"
+    end
+    return z and ("Layer " .. detail .. " - " .. z) or ("Layer " .. detail), "layerswap"
+  end
+  if type(_G.LayerSwapDB) == "table" and type(_G.LayerSwapDB.own) == "table" and _G.LayerSwapDB.own.id then
+    local own = _G.LayerSwapDB.own
+    if not z or not own.zone or own.zone == z then
+      local id = tostring(own.id)
+      return z and ("Layer " .. id .. " - " .. z) or ("Layer " .. id), "layerswap"
+    end
+  end
+  local mini = labelFrom(_G.LayerSwapMini, "text")
+  if mini then
+    local short = mini:match("^(Layer%s+%S+)") or mini
+    return z and (short .. " - " .. z) or short, "layerswap"
+  end
+  if LibStub then
+    local ldb = LibStub("LibDataBroker-1.1", true)
+    local obj = ldb and ldb:GetDataObjectByName("LayerSwap")
+    if obj and not isPlaceholder(obj.text) then
+      return z and not obj.text:find(z, 1, true) and (obj.text .. " - " .. z) or obj.text, "layerswap"
+    end
+  end
+  if L.Private() then return z and ("Layer unknown - " .. z) or "Layer unknown", "private" end
+  for _, id in pairs(canonical) do
+    if id then
+      local full = tostring(id)
+      return z and ("Layer " .. full .. " - " .. z) or ("Layer " .. full), "shared"
+    end
+  end
+  return z and ("Layer unknown - " .. z) or "Layer unknown", nil
 end
 
 function L.Observe(unit)
@@ -75,15 +125,12 @@ function L.Observe(unit)
   for _, vote in ipairs(list) do
     if now - vote.t <= L.LAYER_TTL then counts[vote.id] = (counts[vote.id] or 0) + 1 end
   end
+  local quiet = not L.transferredAt or now - L.transferredAt >= L.SHARD_QUIET
   for voteID, count in pairs(counts) do
-    if count >= 2 then
+    if count >= 2 or (quiet and count >= 1) then
       canonical[key] = canonical[key] or voteID
       return canonical[key], "shared"
     end
-  end
-  local quiet = not L.transferredAt or now - L.transferredAt >= L.SHARD_QUIET
-  if not canonical[key] and quiet and now - (L.startedAt or now) >= L.STALE_FOR and counts[id] == 1 then
-    return nil, "provisional"
   end
   return nil, nil
 end
@@ -93,8 +140,32 @@ function L.Init()
   if L.frame then return end
   L.frame = CreateFrame("Frame")
   L.frame:RegisterEvent("PLAYER_ENTERING_WORLD")
+  L.frame:RegisterEvent("PLAYER_TARGET_CHANGED")
+  L.frame:RegisterEvent("UPDATE_MOUSEOVER_UNIT")
+  L.frame:RegisterEvent("NAME_PLATE_UNIT_ADDED")
   if L.frame.RegisterEvent then pcall(L.frame.RegisterEvent, L.frame, "SHARD_TRANSFER") end
-  L.frame:SetScript("OnEvent", function(_, event)
-    if event == "SHARD_TRANSFER" or event == "PLAYER_ENTERING_WORLD" then L.MarkTransfer() end
+  L.frame:SetScript("OnEvent", function(_, event, unit)
+    if event == "SHARD_TRANSFER" then
+      L.MarkTransfer()
+    elseif event == "PLAYER_ENTERING_WORLD" then
+      seen = {}
+      L.Observe("target")
+      L.Observe("mouseover")
+      if C_NamePlate and type(C_NamePlate.GetNamePlates) == "function" then
+        local ok, plates = pcall(C_NamePlate.GetNamePlates)
+        if ok and type(plates) == "table" then
+          for _, plate in ipairs(plates) do
+            local u = type(plate) == "table" and (plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit))
+            if u then L.Observe(u) end
+          end
+        end
+      end
+    elseif event == "PLAYER_TARGET_CHANGED" then
+      L.Observe("target")
+    elseif event == "UPDATE_MOUSEOVER_UNIT" then
+      L.Observe("mouseover")
+    elseif event == "NAME_PLATE_UNIT_ADDED" and unit then
+      L.Observe(unit)
+    end
   end)
 end

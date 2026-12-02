@@ -6,10 +6,11 @@ local T = ns.Theme
 function T.Reward(report)
   local reward = report and report.reward or {}
   local text
-  if reward.kind == "gold" then text = ns.Util.CopperToGold(reward.amount)
+  if reward.kind == "gold" then
+    local formatted = ns.Util.CopperToGold(reward.amount)
+    text = (formatted ~= "" and formatted) or "no reward"
   elseif reward.kind == "item" then text = "item " .. tostring(reward.itemID)
   else text = "no reward" end
-  if report and not report.verified and reward.kind == "gold" then text = "~" .. text end
   return text
 end
 

@@ -1,122 +1,84 @@
-# Kenshōkin ( Bounty / Wanted )
+# Kenshokin ( Bounty / Wanted )
 
 World PvP bounty board for WoW: Forever.
 
 **This addon is in beta and looking for testers.** If you try it, tell us what worked and what broke. A short note in Discord with your client version and what you were doing is enough.
 
-Kenshōkin gathers wanted players and bounty reports into one window. You can post a bounty, browse other reports, see where people were last spotted, and keep a score called Berī.
+Kenshokin gathers wanted players and bounty reports into one window. You can post bounties, browse reports, see where targets were spotted on the World Map and OpenMap, track nearby enemies in an always-visible floating frame, and keep score called Beri.
 
-## Berī
+## Beri
 
-Berī is notoriety, not gold.
+Beri is notoriety, not gold.
 
-- Each different person who posts a bounty on a player adds 100 Berī.
-- The same person posting another bounty on that player adds nothing.
+- Each different person who posts a bounty on a player adds 100 Beri to that target.
+- The same person posting another bounty on a player adds nothing.
 - Seeing or importing the same bounty again adds nothing.
-- A kill collects the target’s current Berī for the hunter and resets that target’s score to 0. Previously collected Berī remains on the leaderboard.
-- Leaders supports day, week, month, and all-time totals. Select **All time** in the Leaders tab or use `/kk top all`.
+- A confirmed combat-log kill automatically awards the target's current Beri to the hunter and resets the target's score to 0.
+- Only bounty hunters earn Beri on confirmed kills; posters do not receive Beri for posting.
+- Leaders supports **Day**, **Week**, **Month**, and **All** totals, synchronized over `KenshokinNet` (or `/kk top all`).
 
 ## Install
 
-1. Place the `Kenshokin` folder in WoW Forever’s `Interface\AddOns` folder.
+1. Place the `Kenshokin` folder in WoW Forever's `Interface\AddOns` folder.
 2. Restart the game, or type `/reload`.
 3. Type `/kk`, click the minimap button, or bind the window under Addons in the key bindings menu.
 
-Kenshōkin works on its own. Spy, WantedDeadOrDead, HeadHunter, BankaiHub, DeathNote, Hitlist, GankYouVeryMuch, LayerSwap, and OpenMap are optional. The Addons tab names anything that is missing.
+Kenshokin works on its own. `WantedDeadOrDead`, `BankaiHub`, `HeadHunter`, `LayerSwap`, and `OpenMap` are optional.
 
 ## The window
 
 | Tab | What it is for |
 |---|---|
-| Board | Search, filter, and claim bounties |
-| Targets | Players you have seen, with kills, deaths, and a short heat line |
-| Heat | Where sightings have clustered |
-| Leaders | Berī for the day, week, month, or all time |
-| Bans | Posters blocked for a verified reward left unpaid for 7 days |
-| Addons | Which related addons are installed, and guilds you have written down |
-| Settings | New bounty, warnings, backup, and a status line |
+| Board | Search, sort, inspect last-seen zone, jump to **Map**, prepare claim mail (at an open mailbox, requires confirmed kill on current character), close out claimed rewards, and copy Discord text |
+| Leaders | Beri earned for Day, Week, Month, or All time, with peer sync and Discord export |
+| Blacklist | Posters blocked for verified rewards left unpaid |
+| Settings | Alerts, kill-proof screenshots, world-map heat, peer sync, Dump / Client check copy box, and Purge leaderboard |
+| Post | Create a new bounty with optional gold reward |
 
-## Post a bounty
+## Nearby tracker
 
-`/kk post Name` opens the composer. You can also fill it from the Settings tab, or left-click a name on the Targets tab.
+An always-visible floating frame lists detected enemy players nearby:
+- Bounty targets are marked with a skull icon in the list and a skull raid marker over their head in the wild.
+- An enemy targeting you triggers a single `TARGETING YOU: <FullName>` warning and alert sound.
+- Wins and losses (`W-L`) accumulate in the sightings list, including losses when targeting enemies kill you.
+- Click **L** to open the sortable **Enemy Statistics** window (Name, Level, Class, Wins, Losses, Zone, Seen).
+- Click **X** to hide the frame (also toggled via **Nearby enemy frame** in Settings).
+- Right-click any player in either view to prefill the **Post** tab.
 
-Choose gold, an item, or no reward. Add a short note and a duration of 7, 14, or 30 days, then press Post.
+## Claiming rewards
 
-Posts go out on KenshōkinNet. A click in the window, or any `/kk` command, sends a few waiting lines. Sightings that happen on their own wait for that next click. The channel stays out of your chat window.
+- Confirmed combat-log kills (`PARTY_KILL`) automatically award Beri to the hunter and keep rewarded bounties listed marked `[KILLED]`.
+- Pressing **Claim** requires a confirmed kill and an open mailbox (`MailFrame`), prefilling mail to the bounty poster.
+- When a matching `Kenshokin bounty <id>` payout mail from the poster arrives in your inbox, the bounty closes automatically; otherwise the hunter can click **Reward Claimed** to close it out.
 
-A reward marked with ~ came from an outside report. Kenshōkin shows it and does not treat it as money owed.
+## Claiming extra rewards
 
-## Kills, Berī, and payment
+Kenshokin tracks confirmed combat-log kills, awards Beri, and handles claim mail on its own. However, to automatically claim extra rewards in **BankaiHub** or **WantedDeadOrDead**:
+- **WantedDeadOrDead**: Must be installed and enabled (no guild membership required; Wanted signs its own claim records).
+- **BankaiHub**: Must be installed and enabled **and** you must be a member of the guild (BankaiHub requires guild-link signatures for channel claims).
+- **HeadHunter**: No install or guild membership required to import live gold bounty posts (`HeadHunterSync` / `HeadHunterSync2` `HH1:` broadcasts). To also import **past** posts saved before login, `HeadHunter` should be installed and enabled.
 
-Click a name on the board to open the list of people who posted on that player. Each line shows the poster and, when they offered gold or an item, that the reward is still unclaimed.
+## Recommended companion addon settings
 
-When you, your pet, or a group member lands the killing blow on a wanted player:
+You can apply all of these automatically by clicking **Set 3rd-party settings** in Kenshokin's **Settings** tab (which updates settings in third-party addons `WantedDeadOrDead` and `HeadHunter`; run `/reload` if `HeadHunter` is installed).
 
-1. All of that player’s Berī is collected for the hunter, and the score becomes 0.
-2. Posts that offered only Berī are removed.
-3. Posts with a reward stay on the board until the reward is confirmed, or for 7 days.
+### WantedDeadOrDead
+- **Alerts -> Enemy Detection**: Open the nearby window when an enemy appears: off
+- **Alerts -> Alerts**: Alert for: Nothing, Alert sounds: off, Stealth alarm: off
+- **Alerts -> Cards**: Show a card when a player kills you: off, Show calling cards: off
+- **Alerts -> When an enemy targets you**: Show a TARGETED warning: off
+- **Alerts -> Sounds**: Enemy: None, KoS and bounty: None, Stealth: None, Targeted: None
+- **Nearby Window -> Window**: Window background: 25%, Window Size: 80%, Hide it after no enemies for: 10m
+- **Nearby Window -> Rows**: Row layout: Always compact, Show in each row: None
+- **Sharing and Display -> Sharing**: Alert me when others see a KoS or bounty target: off
+- **Sharing and Display -> Display**: Show enemies on the world map: off, Show the Tools page: off
+- **Sharing and Display -> Kill proof and check**: Take a proof screenshot when I kill a bounty target: off
+- **Sharing and Display -> Maps**: Current stats on the map: off
 
-Press Paid once the reward has arrived. That removes the post. Press Claim if the killing blow was not recorded and you have seen the target yourself. You cannot claim your own bounty.
-
-The payment steps are placed in chat so you can copy them. Ask the poster to mail the reward. A useful subject is `Kenshōkin bounty` followed by the claim id. Kenshōkin can fill the mail window the next time a mailbox is open. You press Send. Kenshōkin never sends the mail.
-
-A verified reward that is still unpaid after 7 days is removed, and that poster is banned. A reward marked with ~ is removed after 7 days and does not ban anyone. Press Dispute, or type `/kk dispute` and the bounty id, to pause those 7 days.
-
-Attach any kill screenshot yourself. Kenshōkin cannot upload one, and it cannot force a payment.
-
-## Bans
-
-`/kk ban list` opens the Bans tab and prints current bans. `/kk ban clear Name` removes one. A banned poster’s new bounties stay visible and are marked untrusted.
-
-## Other addons
-
-Reports can also come from Spy, WantedDeadOrDead, HeadHunter, BankaiHub, DeathNote, Hitlist, and GankYouVeryMuch when those addons are sharing them. `/kk adapters` prints what this character can see.
-
-With Spy loaded, turn on **Mirror posts to Spy**. Right-click a target to add kill-on-sight, which also posts a no-reward bounty. Right-click again to remove only an entry Kenshōkin added. An entry you made in Spy stays in Spy.
-
-LayerSwap can show a layer label. Treat it as a hint. OpenMap can draw the heat on its stitched world map. Heat pins stay off inside instances. `/kk map off` hides the world-map heat.
-
-A wanted player’s tooltip can show payable gold, Berī, and the layer label. The warning popup waits until you leave combat, and it can be turned off with `/kk popup off`.
-
-## Leaderboard
-
-`/kk top`, `/kk top day`, `/kk top week`, `/kk top month`, or `/kk top all` opens the Leaders tab. The Leaders tab also has an **All time** toggle. **Copy Discord** builds a block for you to paste. Kenshōkin does not post to Discord for you.
-
-## If your list is empty after a reload
-
-On Settings, press Export and keep that text somewhere safe. If a later login comes up empty, paste it into the import box and press Import.
-
-**Dump** copies a short status line you can paste into a bug report.
-
-## Commands
-
-- `/kk` opens or closes the window
-- `/kk post Name` composes a bounty
-- `/kk board` opens the board
-- `/kk heat` opens the heat tab
-- `/kk top`, `/kk top day`, `/kk top week`, `/kk top month`, `/kk top all` opens the leaderboard
-- `/kk ban list` and `/kk ban clear Name`
-- `/kk spy on`, `/kk spy off`, and `/kk spy` for the Spy bridge
-- `/kk dispute` followed by the bounty id
-- `/kk layer` prints the layer label
-- `/kk map on` and `/kk map off`
-- `/kk popup on` and `/kk popup off`
-- `/kk sync` asks other Kenshōkin players for recent posts
-- `/kk adapters` prints the related-addon status
-- `/kk export` copies a backup
-- `/kk import` followed by a backup string restores it
-- `/kk dump` copies a status block for a bug report
-
-## Support
-
-Discord invite: <https://discord.gg/aP9CjWE>
-
-Bounty proof channel: <https://discord.com/channels/384123053593853954/1577351135000400083>
-
-Ko-fi: <https://ko-fi.com/NiceShyGuy>
-
-When you report a problem, include your WoW Forever version, the addon version, what you clicked, and any error text. Do not share account names, passwords, or payment details beyond the bounty itself.
-
-## License
-
-MIT.
+### HeadHunter
+- **General -> Alerts**: Alerts: off, Alert sound: off, Popup: off, Bully and Deadbeat alerts: off, Duel spot alerts: off
+- **General -> HeadHunterSync**: Screenshots of my PvP deaths and catches: off, Relay for other HeadHunters: on
+- **Display -> Display**: PvP areas and WANTED skulls on the map: on, WANTED line on enemy tooltips: off, Show organizer marks: off, Show HeadHunter marks: off, Show bully and Deadbeat marks: off, Show gold bounty marks: off, Minimap button: on
+- **PvP -> PvP areas**: PvP alerts reach the whole continent from: never, PvP map marks reach the whole continent from: Never, Alert fights near me: on, Ask for an invite on another layer: on
+- **Raise a glass -> When others bust a WANTED player**: Raise a glass popups: off, Cheer when the poster shows (sound): off
+- **Raise a glass -> When others raise a glass to my catch**: Glasses raised to me: off, Cheer for glasses to my catch (sound): off

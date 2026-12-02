@@ -96,13 +96,7 @@ function B.Credit(report)
     t = report.created, origin = report.origin, reporterKey = reporterKey, targetKey = report.targetKey,
     bountyID = report.id, amount = repeatPoster and 0 or 100, verified = report.verified == true, claimed = false,
   }
-  if reporterKey and not repeatPoster then
-    db.beri.ledger[id .. ":report"] = {
-      t = report.created, hunterKey = reporterKey, name = report.poster or reporterKey, targetKey = report.targetKey,
-      amount = 100, reportID = id, bountyID = report.id, kind = "report", origin = report.origin,
-      guild = report.posterGuild,
-    }
-  end
+  -- Only bounty hunters earn Beri when a kill is confirmed in the combat log (never posters on post).
   syncTarget(report.targetKey)
   return true
 end
@@ -155,48 +149,92 @@ function B.PurgeLeaderboard()
 end
 
 function B.ImportScore(fields, sender)
-  if type(fields) ~= "table" or #fields ~= 3 then return false end
-  local name, amount, at = ns.Util.SafeName(fields[1]), tonumber(fields[2]), tonumber(fields[3])
-  if not name or not amount or amount < 0 or amount ~= math.floor(amount) or amount > 2147483647 or not at or at > ns.Util.Now() + 300 or not ns.Util.SameCharacter(name, sender) then return false end
+  if type(fields) ~= "table" or (#fields ~= 6 and #fields ~= 3) then return false end
+  local name = ns.Util.SafeName(fields[1])
+  local now = ns.Util.Now()
+  local day, week, month, all, at
+  if #fields == 6 then
+    day, week, month, all, at = tonumber(fields[2]), tonumber(fields[3]), tonumber(fields[4]), tonumber(fields[5]), tonumber(fields[6])
+  else
+    all, at = tonumber(fields[2]), tonumber(fields[3])
+    day, week, month = all, all, all
+  end
+  local function validAmt(v) return v and v >= 0 and v == math.floor(v) and v <= 2147483647 end
+  if not name or not validAmt(day) or not validAmt(week) or not validAmt(month) or not validAmt(all) or not at or at > now + 300 or not ns.Util.SameCharacter(name, sender) then return false end
   local key = ns.Util.NameKey(sender)
   if not key then return false end
   local db = ns.DB.Get(); db.beri.remote = db.beri.remote or {}
-  db.beri.remote[key] = { name=name, amount=amount, t=at, sender=key }
+  db.beri.remote[key] = { name = name, day = day, week = week, month = month, all = all, amount = all, t = at, sender = key }
   return true
 end
 
 function B.PublishLeaderboard(target)
   if not ns.Transport then return false end
-  local sums, names = {}, {}
+  local now = ns.Util.Now()
+  local periods = { day = {}, week = {}, month = {}, all = {} }
+  local names = {}
   for _, entry in pairs(ns.DB.Get().beri.ledger) do
-    if entry.kind == "claim" and entry.hunterKey then
-      sums[entry.hunterKey] = (sums[entry.hunterKey] or 0) + (tonumber(entry.amount) or 0)
+    if type(entry) == "table" and entry.kind == "claim" and entry.hunterKey and type(entry.t) == "number" then
+      local amt = tonumber(entry.amount) or 0
+      local age = now - entry.t
       names[entry.hunterKey] = entry.name or entry.hunterKey
+      periods.all[entry.hunterKey] = (periods.all[entry.hunterKey] or 0) + amt
+      if age >= 0 and age <= 86400 then periods.day[entry.hunterKey] = (periods.day[entry.hunterKey] or 0) + amt end
+      if age >= 0 and age <= 604800 then periods.week[entry.hunterKey] = (periods.week[entry.hunterKey] or 0) + amt end
+      if age >= 0 and age <= 2592000 then periods.month[entry.hunterKey] = (periods.month[entry.hunterKey] or 0) + amt end
     end
   end
   local n = 0
-  for key, amount in pairs(sums) do if ns.Transport.Send("SCORE", {names[key],amount,ns.Util.Now()},target,true) then n=n+1 end end
+  for key, allAmt in pairs(periods.all) do
+    local payload = {
+      names[key],
+      periods.day[key] or 0,
+      periods.week[key] or 0,
+      periods.month[key] or 0,
+      allAmt,
+      now,
+    }
+    if ns.Transport.Send("SCORE", payload, target, true) then n = n + 1 end
+  end
   return n
 end
 
 function B.Leaderboard(period, guildOnly)
   B.Prune()
-  local seconds = period == "all" and math.huge or ({ day = 86400, week = 604800, month = 2592000 })[period] or 604800
+  period = (period == "day" or period == "week" or period == "month" or period == "all") and period or "all"
+  local seconds = period == "all" and math.huge or ({ day = 86400, week = 604800, month = 2592000 })[period] or math.huge
   local totals, names, times, deaths, now = {}, {}, {}, {}, ns.Util.Now()
   local myGuild = guildOnly and GetGuildInfo and GetGuildInfo("player") or nil
-  for _, entry in pairs(ns.DB.Get().beri.ledger) do
-    local fresh = type(entry.t) == "number" and now >= entry.t and now - entry.t < seconds and entry.hunterKey
-    local guildOK = not guildOnly or (myGuild and entry.guild == myGuild)
-    if fresh and guildOK then
-      totals[entry.hunterKey] = (totals[entry.hunterKey] or 0) + (tonumber(entry.amount) or 0)
-      names[entry.hunterKey] = entry.name or entry.hunterKey
-      times[entry.hunterKey] = math.min(times[entry.hunterKey] or entry.t, entry.t)
-      deaths[entry.hunterKey] = math.max(deaths[entry.hunterKey] or 0, tonumber(entry.deaths) or 0)
+  local db = ns.DB.Get()
+  for _, entry in pairs(db.beri.ledger) do
+    if entry.kind == "claim" then
+      local fresh = type(entry.t) == "number" and now >= entry.t and now - entry.t <= seconds and entry.hunterKey
+      local guildOK = not guildOnly or (myGuild and entry.guild == myGuild)
+      if fresh and guildOK then
+        totals[entry.hunterKey] = (totals[entry.hunterKey] or 0) + (tonumber(entry.amount) or 0)
+        names[entry.hunterKey] = entry.name or entry.hunterKey
+        times[entry.hunterKey] = math.min(times[entry.hunterKey] or entry.t, entry.t)
+        deaths[entry.hunterKey] = math.max(deaths[entry.hunterKey] or 0, tonumber(entry.deaths) or 0)
+      end
+    end
+  end
+  if not guildOnly and type(db.beri.remote) == "table" then
+    for key, remote in pairs(db.beri.remote) do
+      if type(remote) == "table" then
+        local amt = tonumber(remote[period] or remote.amount) or 0
+        if amt > (totals[key] or 0) then
+          totals[key] = amt
+          names[key] = remote.name or names[key] or key
+          times[key] = times[key] or remote.t or now
+        end
+      end
     end
   end
   local rows = {}
   for key, amount in pairs(totals) do
-    rows[#rows + 1] = { key = key, name = names[key], amount = amount, firstAt = times[key], deaths = deaths[key] or 0 }
+    if amount > 0 then
+      rows[#rows + 1] = { key = key, name = names[key], amount = amount, firstAt = times[key], deaths = deaths[key] or 0 }
+    end
   end
   table.sort(rows, function(a, b)
     if a.amount ~= b.amount then return a.amount > b.amount end

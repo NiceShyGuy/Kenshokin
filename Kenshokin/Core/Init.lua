@@ -1,5 +1,5 @@
 local addonName, ns = ...
-ns.name, ns.version = addonName, "0.2.0"
+ns.name, ns.version = addonName, "0.1.0"
 local frame = CreateFrame("Frame")
 ns.frame = frame
 for _, event in ipairs({
@@ -9,6 +9,14 @@ for _, event in ipairs({
   "PLAYER_GUILD_UPDATE", "GUILD_ROSTER_UPDATE", "MAIL_SHOW", "MAIL_SEND_SUCCESS", "MAIL_INBOX_UPDATE",
 }) do frame:RegisterEvent(event) end
 pcall(frame.RegisterEvent, frame, "PARTY_KILL")
+local function pollAdapters()
+  if ns.BankaiHubAdapter and ns.BankaiHubAdapter.Init then ns.BankaiHubAdapter.Init() end
+  if ns.WantedAdapter and ns.WantedAdapter.Init then ns.WantedAdapter.Init() end
+  if ns.HeadHunterAdapter and ns.HeadHunterAdapter.Init then ns.HeadHunterAdapter.Init() end
+  if ns.MapOpen and ns.MapOpen.Redraw then ns.MapOpen.Redraw()
+  elseif ns.MapBlizzard and ns.MapBlizzard.Refresh then ns.MapBlizzard.Refresh() end
+end
+
 frame:SetScript("OnEvent", function(_, event, ...)
   if event == "ADDON_LOADED" and ... == addonName then
     ns.DB.Init()
@@ -16,26 +24,27 @@ frame:SetScript("OnEvent", function(_, event, ...)
     ns.Transport.Init()
     ns.Passive.Init()
     ns.Channel.Init()
-    ns.BankaiHubAdapter.Init()
-    ns.WantedAdapter.Init()
-    ns.DeathNoteAdapter.Init()
-    ns.HitlistAdapter.Init()
-    ns.GankYouAdapter.Init()
-    ns.HeadHunterAdapter.Init()
-    ns.Spy.Init()
+    pollAdapters()
     if ns.Sightings.Init then ns.Sightings.Init() end
     if ns.Layer.Init then ns.Layer.Init() end
     ns.MapBlizzard.Init()
     ns.MapOpen.Init()
     ns.Dunning.Init()
     if ns.MinimapButton then ns.MinimapButton.Init() end
+    if ns.Nearby then ns.Nearby.Init() end
     if ns.Tooltip then ns.Tooltip.Init() end
   elseif event == "ADDON_LOADED" then
     ns.Adapter.Refresh()
-    if ... == "Spy" then ns.Spy.Init() end
     if ... == "OpenMap" then ns.MapOpen.Init() end
     if ... == "WantedDeadOrDead" then ns.WantedAdapter.Init() end
-    if ... == "BankaiHub" and ns.Channel.SyncBankai then ns.Channel.SyncBankai() end
+    if ... == "BankaiHub" then
+      ns.BankaiHubAdapter.Init()
+      if ns.Channel.SyncBankai then ns.Channel.SyncBankai() end
+    end
+    if ... == "HeadHunter" then ns.HeadHunterAdapter.Init() end
+  elseif event == "PLAYER_LOGIN" or event == "PLAYER_ENTERING_WORLD" then
+    pollAdapters()
+    if C_Timer and C_Timer.After then C_Timer.After(2, pollAdapters) end
   elseif event == "MAIL_SHOW" and ns.Mail then
     ns.Mail.OnShow()
   elseif event == "MAIL_SEND_SUCCESS" and ns.Mail then

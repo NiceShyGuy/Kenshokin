@@ -15,16 +15,16 @@ P.LIMITS = {
   DUP_WINDOW = 30, PRESENCE_EVERY = 600, GOSSIP_FANOUT = 3, GOSSIP_MAX_HOPS = 5, MAX_PEERS = 500,
 }
 local COUNTS = {
-  HELLO = 2, PRESENCE = 3, BOUNTY = 12, SIGHTING = 8, CLAIM = 3, PAID = 2, REMOVE = 2,
-  QUERY = 2, OFFER = 3, DATA = 3, RELAY = 3, LAYER = 4, SCORE = 3, SCORE_QUERY = 1,
+  HELLO = 2, PRESENCE = 3, BOUNTY = 12, SIGHTING = 13, CLAIM = 3, PAID = 2, REMOVE = 2,
+  QUERY = 2, OFFER = 3, DATA = 3, RELAY = 3, LAYER = 4, SCORE = 6, SCORE_QUERY = 1,
 }
 local NUMERIC = {
   HELLO = { [2] = true }, PRESENCE = { [2] = true },
   BOUNTY = { [5] = true, [7] = true, [8] = true, [10] = true, [11] = true, [12] = true },
-  SIGHTING = { [2] = true, [4] = true },
+  SIGHTING = { [2] = true, [4] = true, [10] = true },
   CLAIM = { [3] = true }, PAID = { [2] = true }, QUERY = { [1] = true, [2] = true },
   OFFER = { [1] = true, [2] = true, [3] = true }, DATA = { [2] = true },
-  RELAY = { [1] = true }, LAYER = { [2] = true, [4] = true }, SCORE = { [2] = true, [3] = true }, SCORE_QUERY = { [1] = true },
+  RELAY = { [1] = true }, LAYER = { [2] = true, [4] = true }, SCORE = { [2] = true, [3] = true, [4] = true, [5] = true, [6] = true }, SCORE_QUERY = { [1] = true },
 }
 local RAW = { RELAY = { [3] = true }, DATA = { [3] = true } }
 
@@ -113,8 +113,9 @@ local function decodeFields(kind, raw)
   local count = COUNTS[kind]
   local fields = {}
   for value in (raw .. ";"):gmatch("(.-);") do fields[#fields + 1] = value end
-  if #fields ~= count then return nil end
-  for i = 1, count do
+  local effCount = (kind == "SIGHTING" and (#fields == 8 or #fields == 11 or #fields == 12)) and #fields or count
+  if #fields ~= effCount then return nil end
+  for i = 1, effCount do
     if NUMERIC[kind] and NUMERIC[kind][i] then
       local number = unbase36(fields[i])
       if number == nil then return nil end

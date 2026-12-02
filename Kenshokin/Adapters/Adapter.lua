@@ -4,13 +4,9 @@ ns.Adapter = { sources = {}, lookup = {} }
 local A = ns.Adapter
 
 local ADDONS = {
-  { name = "Spy", global = "Spy", tier = "KOS bridge", passive = "Native warnings stay available" },
   { name = "WantedDeadOrDead", global = "Wanted", tier = "API read and advisory plugin", passive = "Guild traffic is serialized; readable when Wanted is loaded" },
-  { name = "HeadHunter", global = "HeadHunter", tier = "Decode only", passive = "Whisper records only; nothing on the guild channel" },
   { name = "BankaiHub", global = "BankaiHub", tier = "Saved variables and channel text", passive = "Plain-text channel, unverified" },
-  { name = "DeathNote", global = "DeathNote", tier = "Saved variables and codec", passive = "Guild bounty and receipt text" },
-  { name = "Hitlist", global = "Hitlist", tier = "Read guild records", passive = "Guild points, unverified" },
-  { name = "GankYouVeryMuch", global = "GankYouVeryMuch", tier = "Kill counters", passive = "Guild counters when sharing is on" },
+  { name = "HeadHunter", global = "HeadHunter_DB", tier = "Passive bounty poster sync", passive = "Imports gold bounty posters from HeadHunterSync channel and addon traffic" },
   { name = "LayerSwap", global = "LayerSwap", tier = "Label only", passive = "Own layer read, private on current builds" },
   { name = "OpenMap", global = "OpenMapAPI", tier = "Stitched map", passive = "Blizzard map path" },
 }

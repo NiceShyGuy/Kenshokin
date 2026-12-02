@@ -44,6 +44,12 @@ function M.Init()
   if WorldMapFrame.HookScript then
     WorldMapFrame:HookScript("OnShow", function() M.last = nil; M.Refresh() end)
   end
+  if WorldMapFrame.ScrollContainer and hooksecurefunc and WorldMapFrame.ScrollContainer.OnCanvasScaleChanged then
+    hooksecurefunc(WorldMapFrame.ScrollContainer, "OnCanvasScaleChanged", function() M.last = nil; M.Refresh() end)
+  end
+  if ns.Events and ns.Events.On then
+    ns.Events.On("BOUNTY_SPOTTED", function() M.last = nil; M.Refresh() end)
+  end
   M.provider = provider
   return true
 end

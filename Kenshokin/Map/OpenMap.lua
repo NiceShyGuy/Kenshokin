@@ -35,6 +35,19 @@ local function overlay()
   M.overlay:SetAllPoints(parent)
   M.overlay:EnableMouse(false)
   M.pins = { markers = {} }
+  M.overlay:SetScript("OnUpdate", function(self)
+    local api = M.api
+    if api and M.Stitched() then
+      local host = WorldMapFrame and ns.Pins and ns.Pins.MapID and ns.Pins.MapID(WorldMapFrame)
+      local w = self.GetWidth and self:GetWidth() or 0
+      local art = type(api.ArtTopLevel) == "function" and tonumber(api.ArtTopLevel()) or 1
+      if host ~= M._lastHost or math.abs(w - (M._lastW or 0)) > 0.5 or art ~= M._lastArt then
+        M.Redraw()
+        return
+      end
+    end
+    if ns.Pins and ns.Pins.Rescale then ns.Pins.Rescale(self, M.pins) end
+  end)
   return M.overlay
 end
 
@@ -63,16 +76,23 @@ local function draw()
   local parent = WorldMapFrame.ScrollContainer and WorldMapFrame.ScrollContainer.Child or WorldMapFrame
   frame:SetParent(parent)
   frame:SetAllPoints(parent)
-  local art = type(api.ArtTopLevel) == "function" and api.ArtTopLevel() or 1
-  frame:SetFrameLevel((tonumber(art) or 1) + 1)
+  local art = type(api.ArtTopLevel) == "function" and tonumber(api.ArtTopLevel()) or 1
+  local baseLvl = parent.GetFrameLevel and parent:GetFrameLevel() or 1
+  frame:SetFrameLevel(math.min(9490, math.max(art + 2500, baseLvl + 2500)))
+  M._lastHost = WorldMapFrame and ns.Pins and ns.Pins.MapID and ns.Pins.MapID(WorldMapFrame) or nil
+  M._lastW = frame.GetWidth and frame:GetWidth() or 0
+  M._lastArt = art
   frame:Show()
   local points = {}
   local cells = ns.Heat and ns.Heat.Stitched(settings.mapWindow) or {}
-  for index = 1, math.min(80, #cells) do
+  for index = 1, math.min(300, #cells) do
     local cell = cells[index]
     local x, y = canvasPoint(api, cell)
     if x and y then
-      points[#points + 1] = { x = x, y = y, count = cell.count, intensity = cell.intensity }
+      points[#points + 1] = {
+        x = x, y = y, count = cell.count, intensity = cell.intensity,
+        targets = cell.targets, lead = cell.lead, class = cell.class,
+      }
     end
   end
   ns.Pins.Sync(frame, M.pins, points)
@@ -108,6 +128,15 @@ function M.Init()
         draw()
       end,
     })
+  end
+  if ns.Events and ns.Events.On then
+    ns.Events.On("BOUNTY_SPOTTED", draw)
+  end
+  if WorldMapFrame and hooksecurefunc and WorldMapFrame.SetMapID then
+    hooksecurefunc(WorldMapFrame, "SetMapID", draw)
+  end
+  if WorldMapFrame and WorldMapFrame.HookScript then
+    WorldMapFrame:HookScript("OnShow", draw)
   end
   draw()
   return M.active

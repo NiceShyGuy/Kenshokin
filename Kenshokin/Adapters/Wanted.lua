@@ -4,6 +4,96 @@ ns.WantedAdapter = { buffers = {} }
 local A = ns.WantedAdapter
 local TAG = "Z"
 
+local function normCoord(v)
+  local n = tonumber(v)
+  if not n or n < 0 then return nil end
+  if n > 1 then n = n / 100 end
+  if n < 0 or n > 1 then return nil end
+  return n
+end
+
+local function describePlayer(guid, player)
+  local wanted = _G.Wanted
+  local d = wanted and wanted.Enemies and type(wanted.Enemies.Describe) == "function"
+    and select(2, pcall(wanted.Enemies.Describe, wanted.Enemies, guid)) or nil
+  if type(d) == "table" and d.name and d.name ~= "?" then
+    return {
+      name = d.name,
+      class = d.class,
+      level = d.level,
+      race = d.race,
+      guild = (d.guild and d.guild ~= false) and d.guild or nil,
+      wins = tonumber(d.wins),
+      losses = tonumber(d.losses),
+    }
+  end
+  if type(player) == "table" then
+    return {
+      name = player.name,
+      class = player.class,
+      level = (type(player.level) == "number" and player.level > 0) and player.level or nil,
+      race = player.race,
+      guild = (player.guild and player.guild ~= false) and player.guild or nil,
+    }
+  end
+  return nil
+end
+
+function A.TrackTarget(name, guid, target)
+  local wanted = _G.Wanted
+  if type(wanted) ~= "table" or not wanted.Enemies or type(wanted.Enemies.SetKoS) ~= "function" then return false end
+  local safe = ns.Util.SafeName(name)
+  if not safe then return false end
+  if not guid and wanted.Store and type(wanted.Store.FindPlayerByName) == "function" then
+    local ok, found = pcall(wanted.Store.FindPlayerByName, wanted.Store, safe)
+    if ok and type(found) == "string" then guid = found end
+  end
+  if not guid or not tostring(guid):find("^Player%-") then return false end
+  if wanted.Store then
+    if type(wanted.Store.NoteName) == "function" then
+      pcall(wanted.Store.NoteName, wanted.Store, guid, safe, type(target) == "table" and target.class or nil)
+    end
+    if type(target) == "table" and target.guild and target.guild ~= "" and type(wanted.Store.NoteGuild) == "function" then
+      pcall(wanted.Store.NoteGuild, wanted.Store, guid, target.guild)
+    end
+  end
+  if wanted.db and type(wanted.db.ignore) == "table" and wanted.db.ignore[guid] then return false end
+  if wanted.db and type(wanted.db.kos) == "table" and wanted.db.kos[guid] then return true end
+  pcall(wanted.Enemies.SetKoS, wanted.Enemies, guid, safe, true)
+  return true
+end
+
+function A.ImportPlayer(name, guid, player)
+  if not ns.Sightings or not ns.Sightings.RecordExternal then return false end
+  local wanted = _G.Wanted
+  if not guid and wanted and wanted.Store and type(wanted.Store.FindPlayerByName) == "function" then
+    local ok, found, fp = pcall(wanted.Store.FindPlayerByName, wanted.Store, name)
+    if ok and type(found) == "string" then guid, player = found, fp end
+  end
+  if not guid then return false end
+  local d = describePlayer(guid, player)
+  if not d or not d.name then return false end
+  local p = type(player) == "table" and player or (wanted and wanted.Store and type(wanted.Store.GetPlayer) == "function" and wanted.Store:GetPlayer(guid)) or {}
+  local t = tonumber(p.ownSeen or p.seen) or ns.Util.Now()
+  local by = p.by or (p.ownSeen and p.ownSeen == t and ns.Util and ns.Util.PlayerName and ns.Util.PlayerName()) or "WantedDeadOrDead"
+  return ns.Sightings.RecordExternal(d.name, {
+    t = t,
+    zoneName = p.zone,
+    mapID = p.mapId or p.mapID,
+    x = normCoord(p.x),
+    y = normCoord(p.y),
+    by = by,
+    class = d.class,
+    level = d.level,
+    race = d.race,
+    guild = d.guild,
+    wins = d.wins,
+    losses = d.losses,
+    guid = guid,
+    source = "WantedDeadOrDead",
+  })
+end
+
 local function importRecord(record, verified)
   if type(record) ~= "table" then return false end
   local data = record.data or record
@@ -20,17 +110,79 @@ local function importRecord(record, verified)
   if copper < 0 or copper > 2147483647 or copper ~= math.floor(copper) then return false end
   local timestamp = tonumber(record.t or data.t) or ns.Util.Now()
   local ref = tostring(data.id or data.target or (target .. ":" .. timestamp))
-  return ns.Bounties.Import({
-    target = target, poster = ns.Util.SafeName(data.owner or data.poster) or "WantedDeadOrDead",
+  local originPoster = record.origin or (type(record.id) == "string" and record.id:match("^([^:]+):")) or data.owner or data.poster
+  local imported = ns.Bounties.Import({
+    target = target, poster = ns.Util.SafeName(originPoster) or "WantedDeadOrDead",
     origin = "wanted", originRef = ref, reward = { kind = copper > 0 and "gold" or "none", amount = copper },
     note = tostring(data.reason or "WantedDeadOrDead bounty"):sub(1, 60), created = timestamp,
     sourceExpires = timestamp + 7 * 86400, expires = timestamp + 30 * 86400,
     verified = verified == true, passive = verified ~= true,
   })
+  if ns.Sightings and ns.Sightings.RecordExternal then
+    A.ImportPlayer(target, data.target)
+  end
+  return imported
 end
 
 function A.OnRecord(record, isOwn)
   return importRecord(record, isOwn == true)
+end
+
+function A.OnSighting(item)
+  local s = type(item) == "table" and (item.sighting or item) or nil
+  if type(s) ~= "table" or not s.guid or not ns.Sightings or not ns.Sightings.RecordExternal then return false end
+  local wanted = _G.Wanted
+  local player = wanted and wanted.Store and type(wanted.Store.GetPlayer) == "function" and wanted.Store:GetPlayer(s.guid) or nil
+  local d = describePlayer(s.guid, player)
+  if not d or not d.name then return false end
+  local key = ns.Util.NameKey(d.name)
+  if key and ns.Bounties and ns.Bounties.ForTarget and ns.Bounties.ForTarget(key) then
+    A.TrackTarget(d.name, s.guid)
+  end
+  return ns.Sightings.RecordExternal(d.name, {
+    t = s.t,
+    zoneName = s.zone,
+    mapID = s.mapId or s.mapID,
+    x = normCoord(s.x),
+    y = normCoord(s.y),
+    by = s.by or (ns.Util and ns.Util.PlayerName and ns.Util.PlayerName()) or "WantedDeadOrDead",
+    layer = s.l,
+    class = d.class,
+    level = d.level,
+    race = d.race,
+    guild = d.guild,
+    wins = d.wins,
+    losses = d.losses,
+    guid = s.guid,
+    source = "WantedDeadOrDead",
+  })
+end
+
+local lastSent = {}
+
+function A.SendSighting(target, record)
+  if type(target) ~= "table" or type(record) ~= "table" then return false end
+  if not target.guid or not tostring(target.guid):find("^Player%-") then return false end
+  if record.by == "WantedDeadOrDead" then return false end
+  local wanted = _G.Wanted
+  if type(wanted) ~= "table" or type(wanted.Sync) ~= "table" or type(wanted.Sync.QueueSighting) ~= "function" then
+    return false
+  end
+  local now = ns.Util.Now()
+  if lastSent[target.key] and now - lastSent[target.key] < 60 then return false end
+  lastSent[target.key] = now
+  local ok = pcall(wanted.Sync.QueueSighting, wanted.Sync, {
+    g = target.guid,
+    n = target.name,
+    c = target.class,
+    l = target.level,
+    u = target.guild,
+    z = record.zoneName,
+    m = record.mapID,
+    x = type(record.x) == "number" and (record.x * 100) or nil,
+    y = type(record.y) == "number" and (record.y * 100) or nil,
+  }, true)
+  return ok
 end
 
 function A.OnGuild(message, sender)
@@ -57,6 +209,33 @@ function A.OnGuild(message, sender)
   return count > 0
 end
 
+function A.SyncNearbyWindow()
+  local wanted = _G.Wanted
+  if type(wanted) ~= "table" or type(wanted.NearbyWindow) ~= "table" then return false end
+  local db = ns.DB and ns.DB.Get and ns.DB.Get()
+  local hide = db and db.settings and db.settings.disableWantedNearby == true
+  if not A._hookedNearby and _G.hooksecurefunc and type(wanted.NearbyWindow.SetShown) == "function" then
+    A._hookedNearby = true
+    _G.hooksecurefunc(wanted.NearbyWindow, "SetShown", function(self, shown)
+      local d = ns.DB and ns.DB.Get and ns.DB.Get()
+      if shown and d and d.settings and d.settings.disableWantedNearby == true and not A._suppressNearbyHook then
+        A._suppressNearbyHook = true
+        pcall(self.SetShown, self, false)
+        A._suppressNearbyHook = false
+      end
+    end)
+  end
+  if hide then
+    if wanted.db and type(wanted.db.settings) == "table" and type(wanted.db.settings.detect) == "table" then
+      wanted.db.settings.detect.autoShow = false
+    end
+    A._suppressNearbyHook = true
+    pcall(wanted.NearbyWindow.SetShown, wanted.NearbyWindow, false)
+    A._suppressNearbyHook = false
+  end
+  return true
+end
+
 function A.Init()
   local wanted = _G.Wanted
   if type(wanted) ~= "table" or not wanted.Sync or type(wanted.Sync.RegisterPlugin) ~= "function" then return false end
@@ -74,9 +253,60 @@ function A.Init()
       for record in iterator do A.OnRecord(record, true) end
     end
   end
-  if wanted.Store and type(wanted.Store.OnRecord) == "function" then
+  if not A.listening and wanted.Store and type(wanted.Store.OnRecord) == "function" then
+    A.listening = true
     pcall(wanted.Store.OnRecord, wanted.Store, "bounty", A.OnRecord)
+    pcall(wanted.Store.OnRecord, wanted.Store, "sighting", A.OnSighting)
   end
+  if wanted.db and type(wanted.db.players) == "table" then
+    for guid, player in pairs(wanted.db.players) do
+      if type(player) == "table" and player.name then
+        A.ImportPlayer(player.name, guid, player)
+      end
+    end
+  end
+  if wanted.Store and type(wanted.Store.SightingIterator) == "function" then
+    local ok, iterator = pcall(wanted.Store.SightingIterator, wanted.Store)
+    if ok and type(iterator) == "function" then
+      for sighting in iterator do A.OnSighting(sighting) end
+    end
+  end
+  if wanted.Hotspots and type(wanted.Hotspots.EnemiesInFights) == "function" then
+    local ok, fights = pcall(wanted.Hotspots.EnemiesInFights, wanted.Hotspots, ns.Util.Now(), 1800)
+    if ok and type(fights) == "table" then
+      for _, fight in ipairs(fights) do
+        if type(fight) == "table" and fight.guid then
+          A.OnSighting({
+            guid = fight.guid,
+            mapId = fight.mapId,
+            x = fight.x,
+            y = fight.y,
+            t = fight.t,
+            by = "WantedDeadOrDead",
+          })
+        end
+      end
+    end
+  end
+  if ns.Bounties and type(ns.Bounties.Board) == "function" then
+    for _, post in ipairs(ns.Bounties.Board()) do
+      if post.targetName then
+        A.ImportPlayer(post.targetName)
+        A.TrackTarget(post.targetName)
+      end
+    end
+  end
+  if not A.listeningBounty and ns.Events and ns.Events.On then
+    A.listeningBounty = true
+    ns.Events.On("BOUNTY_CHANGED", function(report)
+      if A._importing or type(report) ~= "table" or not report.targetName then return end
+      A._importing = true
+      pcall(A.ImportPlayer, report.targetName)
+      pcall(A.TrackTarget, report.targetName)
+      A._importing = false
+    end)
+  end
+  A.SyncNearbyWindow()
   A.active = true
   return true
 end

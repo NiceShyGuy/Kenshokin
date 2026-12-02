@@ -24,7 +24,7 @@ local function visible(report, filters)
         guild = guild ~= "" and guild or (target.guild or "")
       end
     end
-    local blob = (report.target or "") .. " " .. (report.poster or "") .. " " .. (report.note or "") .. " " .. zone .. " " .. guild
+    local blob = (report.target or "") .. " " .. (report.poster or "") .. " " .. (report.origin or "") .. " " .. (report.note or "") .. " " .. zone .. " " .. guild
     if not blob:lower():find(query, 1, true) then return false end
   end
   return true
@@ -69,7 +69,8 @@ function ns.BountyBoard.Rows(sortBy, filters)
     end
   end
   table.sort(out, function(a, b)
-    local av, bv = sortBy == "gold" and a.gold or a.beri, sortBy == "gold" and b.gold or b.beri
+    local av = sortBy == "gold" and (a.statedGold or a.gold or 0) or a.beri
+    local bv = sortBy == "gold" and (b.statedGold or b.gold or 0) or b.beri
     if av == bv then
       if a.latest == b.latest then return a.target < b.target end
       return a.latest > b.latest

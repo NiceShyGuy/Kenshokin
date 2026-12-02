@@ -2,104 +2,187 @@ local _, ns = ...
 
 ns.HeadHunterAdapter = {}
 local A = ns.HeadHunterAdapter
-local REASONS = { "camped", "mobs", "lowlevel", "group" }
-local MIN_GOLD, MAX_GOLD, MAX_DURATION = 20000, 150000, 7 * 86400
 
-local function fromBase36(value)
-  if type(value) ~= "string" or value == "" or #value > 12 or not value:match("^[0-9a-z]+$") then return nil end
-  return tonumber(value, 36)
-end
+local REASONS = {
+  "Ganked", "Camped", "Outnumbered", "Ambush", "Flight path", "Questing", "Other",
+}
 
-local function split(text, separator)
-  local out = {}
-  for value in (text .. separator):gmatch("(.-)" .. separator) do out[#out + 1] = value end
-  return out
-end
-
-local function poster(fields, sender, faction)
-  if #fields ~= 6 then return nil end
-  local reason, gold = fromBase36(fields[3]), fromBase36(fields[4])
-  local untilT, created = fromBase36(fields[5]), fromBase36(fields[6])
-  local owner = ns.Util.SafeName(fields[1])
-  local target = fields[2]
-  if not owner or target == "" or not REASONS[reason] or not gold or not untilT or not created then return nil end
-  if gold < MIN_GOLD or gold > MAX_GOLD then return nil end
-  if untilT <= created or untilT - created > MAX_DURATION + 300 then return nil end
-  if target:sub(1, 5) == "guid:" then return nil end
-  target = ns.Util.SafeName(target:gsub("%-", " "))
-  if not target then return nil end
-  return {
-    target = target, poster = owner, reward = { kind = "gold", amount = gold }, note = REASONS[reason],
-    created = created, sourceExpires = untilT, expires = created + 30 * 86400,
-    origin = "headhunter", originRef = owner .. ":" .. created, verified = false, passive = true, faction = faction,
-    sender = sender,
-  }
+local function fromB36(s)
+  if type(s) ~= "string" or s == "" then return nil end
+  local n = tonumber(s, 36)
+  if not n or n ~= math.floor(n) or n < 0 then return nil end
+  return n
 end
 
 function A.Decode(message, sender)
-  if type(message) ~= "string" or #message == 0 or #message > 255 then return nil end
-  local version, faction, tag, payload = message:match("^(%d)([AH])([^:]):(.*)$")
-  if version ~= "1" or (tag ~= "W" and tag ~= "R" and tag ~= "K" and tag ~= "L") then return nil end
-  local decoded = {}
-  for _, raw in ipairs(split(payload, "~")) do
-    if raw ~= "" then
-      local fields = split(raw, ";")
-      if tag == "W" then
-        local report = poster(fields, sender, faction)
-        if report then decoded[#decoded + 1] = report end
-      elseif tag == "R" and #fields == 5 and (fields[3] == "c" or fields[3] == "p" or fields[3] == "u") then
-        local claimedAt, at = fromBase36(fields[4]), fromBase36(fields[5])
-        if claimedAt and at then
-          decoded[#decoded + 1] = {
-            receipt = true, posterID = fields[1], hunter = ns.Util.SafeName(fields[2]),
-            state = fields[3] == "p" and "paid" or fields[3] == "u" and "unpaid" or "claimed",
-            claimedAt = claimedAt, created = at, faction = faction,
-          }
-        end
-      elseif tag == "K" or tag == "L" then
-        decoded[#decoded + 1] = { signal = tag, fields = fields, faction = faction }
+  if type(message) ~= "string" then return nil end
+  local ver, _, kind, body = message:match("^(%d)([AH])([A-Z]):(.+)$")
+  if ver ~= "1" or kind ~= "W" or not body then return nil end
+  local out = {}
+  for rec in body:gmatch("[^~]+") do
+    local owner, target, reasonS, goldS, untilS, tS = rec:match("^([^;]+);([^;]+);([^;]+);([^;]+);([^;]+);([^;]+)$")
+    if owner and target and not target:find("^guid:") then
+      local reasonIdx = fromB36(reasonS)
+      local gold = fromB36(goldS)
+      local untilT = fromB36(untilS)
+      local created = fromB36(tS)
+      local safeTarget = ns.Util.SafeName(target)
+      local safePoster = ns.Util.SafeName(owner) or ns.Util.SafeName(sender) or "HeadHunter"
+      if safeTarget and gold and gold > 0 and gold <= 2147483647 and untilT and created then
+        local copper = gold
+        out[#out + 1] = {
+          target = safeTarget,
+          poster = safePoster,
+          origin = "headhunter",
+          originRef = safePoster .. ":" .. safeTarget .. ":" .. created,
+          reward = { kind = "gold", amount = copper },
+          note = (reasonIdx and REASONS[reasonIdx]) or "HeadHunter bounty",
+          created = created,
+          sourceExpires = untilT,
+          expires = created + 30 * 86400,
+          verified = false,
+          passive = true,
+        }
       end
     end
   end
-  if #decoded == 0 then return nil end
-  return decoded
+  return #out > 0 and out or nil
 end
 
-function A.OnMessage(prefix, message, _, sender)
-  if prefix ~= "HeadHunter" or type(sender) ~= "string" or ns.Util.IsSecret(sender) then return end
-  local reports = A.Decode(message, sender)
-  if not reports then return end
-  if ns.Adapter and ns.Adapter.Touch then ns.Adapter.Touch("HeadHunter") end
-  for _, report in ipairs(reports) do
-    if report.receipt then
-      if report.posterID and ns.Util.SameCharacter(sender, report.hunter) then
-        ns.Events.Emit("HEADHUNTER_RECEIPT", report, sender)
-      end
-    elseif report.signal then
-      ns.Events.Emit("HEADHUNTER_SIGNAL", report.signal, report.fields, sender, report.faction)
-    elseif ns.Util.SameCharacter(sender, report.poster) then
-      ns.Bounties.Import(report)
+local B36 = "0123456789abcdefghijklmnopqrstuvwxyz"
+
+local function toB36(n)
+  n = math.floor(tonumber(n) or 0)
+  if n < 0 then return nil end
+  if n == 0 then return "0" end
+  local out = {}
+  while n > 0 do
+    local r = (n % 36) + 1
+    out[#out + 1] = B36:sub(r, r)
+    n = math.floor(n / 36)
+  end
+  local rev = {}
+  for i = #out, 1, -1 do rev[#rev + 1] = out[i] end
+  return table.concat(rev)
+end
+
+local lastSent = {}
+
+function A.SendSighting(targetName, mapID, t, x, y)
+  if not C_ChatInfo or type(C_ChatInfo.SendAddonMessage) ~= "function" then return false end
+  local safe = ns.Util.SafeName(targetName)
+  mapID, t = tonumber(mapID), tonumber(t)
+  if not safe or not mapID or not t then return false end
+  local now = ns.Util.Now()
+  local key = ns.Util.NameKey(safe) or safe
+  if lastSent[key] and now - lastSent[key] < 60 then return false end
+  lastSent[key] = now
+  local fac = UnitFactionGroup and UnitFactionGroup("player") == "Horde" and "H" or "A"
+  local xb = x and toB36(math.max(0, math.min(999, math.floor(x * 1000)))) or ""
+  local yb = y and toB36(math.max(0, math.min(999, math.floor(y * 1000)))) or ""
+  local msg = string.format("1%sL:%s;%s;%s;%s;%s", fac, safe, toB36(mapID), toB36(t), xb, yb)
+  local sent = false
+  if type(GetChannelName) == "function" then
+    local id = tonumber((GetChannelName("HeadHunterSync"))) or 0
+    if id > 0 then
+      pcall(C_ChatInfo.SendAddonMessage, "HH1", msg, "CHANNEL", tostring(id))
+      sent = true
     end
   end
+  if type(IsInGuild) == "function" and IsInGuild() then
+    pcall(C_ChatInfo.SendAddonMessage, "HH1", msg, "GUILD")
+    sent = true
+  end
+  return sent
 end
 
-function A.ImportSavedVariables()
-  local root = _G.HeadHunter_DB
-  if type(root) ~= "table" or type(root.homes) ~= "table" then return 0 end
+function A.OnMessage(message, sender)
+  local list = A.Decode(message, sender)
+  if not list then return false end
   local count = 0
-  for _, home in pairs(root.homes) do
-    if type(home) == "table" and type(home.posters) == "table" then
-      for _, record in pairs(home.posters) do
-        if type(record) == "table" then
-          local owner = ns.Util.SafeName(record.owner)
-          local target = type(record.target) == "string" and ns.Util.SafeName(record.target:gsub("%-", " ")) or nil
-          local gold, created = tonumber(record.gold), tonumber(record.t)
-          local reason = REASONS[tonumber(record.reason) or 0]
-          if owner and target and reason and gold and created and gold >= MIN_GOLD and gold <= MAX_GOLD then
-            if ns.Bounties.Import({
-              target = target, poster = owner, origin = "headhunter", originRef = owner .. ":" .. created,
-              reward = { kind = "gold", amount = gold }, note = reason, created = created,
-              sourceExpires = tonumber(record["until"]), expires = created + 30 * 86400, verified = false, passive = true,
+  for _, entry in ipairs(list) do
+    if ns.Bounties and ns.Bounties.Import(entry) then count = count + 1 end
+  end
+  return count > 0
+end
+
+local function importPosters(posters, enemies, now)
+  if type(posters) ~= "table" then return 0 end
+  local count = 0
+  for id, p in pairs(posters) do
+    if type(p) == "table" and p.target and not tostring(p.target):find("^guid:") then
+      local copper = math.floor(tonumber(p.gold) or 0)
+      local untilT = tonumber(p["until"]) or (now + 7 * 86400)
+      local created = tonumber(p.t) or now
+      local rawTarget = p.target
+      if type(enemies) == "table" and type(enemies[rawTarget]) == "table" then
+        rawTarget = enemies[rawTarget].key or enemies[rawTarget].name or rawTarget
+      end
+      local target = ns.Util.SafeName(rawTarget)
+      local poster = ns.Util.SafeName(p.owner) or "HeadHunter"
+      if target and copper > 0 and copper <= 2147483647 and untilT > now and ns.Bounties then
+        local ok = ns.Bounties.Import({
+          target = target,
+          poster = poster,
+          origin = "headhunter",
+          originRef = tostring(id or (poster .. ":" .. target .. ":" .. created)),
+          reward = { kind = "gold", amount = copper },
+          note = (tonumber(p.reason) and REASONS[tonumber(p.reason)]) or "HeadHunter bounty",
+          created = created,
+          sourceExpires = untilT,
+          expires = created + 30 * 86400,
+          verified = false,
+          passive = true,
+        })
+        if ok then count = count + 1 end
+      end
+    end
+  end
+  return count
+end
+
+local function importReports(reports)
+  if type(reports) ~= "table" or not ns.Sightings or not ns.Sightings.RecordExternal then return 0 end
+  local count = 0
+  for _, r in pairs(reports) do
+    if type(r) == "table" and tonumber(r.t) then
+      local by = (type(r.victim) == "table" and (r.victim.name or r.victim.key)) or r.relayedBy or r.receivedBy or "HeadHunter"
+      local mapID = tonumber(r.mapID or r.zone)
+      if type(r.killer) == "table" and (r.killer.name or r.killer.key) then
+        if ns.Sightings.RecordExternal(r.killer.name or r.killer.key, {
+          t = r.t, mapID = mapID, x = r.x, y = r.y, by = by,
+          class = r.killer.class, level = r.killer.level, race = r.killer.race, guild = r.killer.guild,
+          guid = r.killer.guid, source = "HeadHunter",
+        }) then count = count + 1 end
+      end
+      if type(r.assists) == "table" then
+        for _, assist in ipairs(r.assists) do
+          if type(assist) == "table" and (assist.name or assist.key) then
+            if ns.Sightings.RecordExternal(assist.name or assist.key, {
+              t = r.t, mapID = mapID, x = r.x, y = r.y, by = by,
+              class = assist.class, level = assist.level, race = assist.race, guild = assist.guild,
+              guid = assist.guid, source = "HeadHunter",
+            }) then count = count + 1 end
+          end
+        end
+      end
+    end
+  end
+  return count
+end
+
+local function importHotspots(hotspots)
+  if type(hotspots) ~= "table" or not ns.Sightings or not ns.Sightings.RecordExternal then return 0 end
+  local count = 0
+  for _, h in pairs(hotspots) do
+    if type(h) == "table" then
+      local mapID = tonumber(h.zone or h.mapID)
+      if mapID and type(h.fighters) == "table" then
+        for name, f in pairs(h.fighters) do
+          if type(f) == "table" and f.side == "enemy" and tonumber(f.last) then
+            if ns.Sightings.RecordExternal(name, {
+              t = f.last, mapID = mapID, by = h.by or "HeadHunter",
+              class = f.class, level = f.level, race = f.race, guild = f.guild, guid = f.guid, source = "HeadHunter",
             }) then count = count + 1 end
           end
         end
@@ -110,11 +193,20 @@ function A.ImportSavedVariables()
 end
 
 function A.Init()
-  local register = C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix
-  if type(register) == "function" then pcall(register, "HeadHunter") end
-  if not A.listening then
-    A.listening = true
-    ns.Events.On("CHAT_MSG_ADDON", A.OnMessage)
+  local db = _G.HeadHunter_DB
+  if type(db) ~= "table" then return false end
+  local now = ns.Util.Now()
+  local count = importPosters(db.posters, db.enemies, now)
+  importReports(db.reports)
+  importHotspots(db.hotspots)
+  if type(db.homes) == "table" then
+    for _, home in pairs(db.homes) do
+      if type(home) == "table" then
+        count = count + importPosters(home.posters, home.enemies, now)
+        importReports(home.reports)
+        importHotspots(home.hotspots)
+      end
+    end
   end
-  A.ImportSavedVariables()
+  return count > 0
 end

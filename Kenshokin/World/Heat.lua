@@ -13,10 +13,11 @@ end
 
 function ns.Heat.ForMap(mapID, window)
   local points, now, limit = {}, ns.Util.Now(), windowSeconds(window or (ns.DB.Get() and ns.DB.Get().settings.mapWindow) or "30d")
-  for _, target in pairs(ns.DB.Get().targets) do
+  for tkey, target in pairs(ns.DB.Get().targets) do
     for _, sighting in ipairs(target.sightings or {}) do
       local age = now - (tonumber(sighting.t) or 0)
       if sighting.mapID == mapID and type(sighting.x) == "number" and type(sighting.y) == "number" and age >= 0 and age <= limit then
+        if not sighting.targetKey then sighting.targetKey = tkey end
         points[#points + 1] = sighting
       end
     end
@@ -27,14 +28,40 @@ end
 function ns.Heat.Aggregates(mapID, window)
   local limit = windowSeconds(window or "30d")
   local cells, now, size = {}, ns.Util.Now(), 0.04
+  local db = ns.DB.Get()
   for _, sighting in ipairs(ns.Heat.ForMap(mapID, window)) do
     local age = now - (tonumber(sighting.t) or 0)
     if age <= limit then
       local key = math.floor(sighting.x / size) .. ":" .. math.floor(sighting.y / size)
-      local cell = cells[key] or { x = sighting.x, y = sighting.y, count = 0, latest = 0, reporters = {} }
+      local cell = cells[key] or { x = sighting.x, y = sighting.y, count = 0, latest = 0, reporters = {}, byTarget = {} }
       cell.count = cell.count + 1
-      cell.latest = math.max(cell.latest, sighting.t or 0)
+      local t = tonumber(sighting.t) or 0
+      if t >= cell.latest then
+        cell.latest = t
+        cell.x = sighting.x
+        cell.y = sighting.y
+      end
       cell.reporters[sighting.by or "unknown"] = true
+      local tkey = sighting.targetKey or (sighting.target and ns.Util.NameKey(sighting.target))
+      if tkey then
+        local target = db and db.targets and db.targets[tkey]
+        local prev = cell.byTarget[tkey]
+        if not prev or t >= (tonumber(prev.t) or 0) then
+          cell.byTarget[tkey] = {
+            key = tkey,
+            name = (target and target.name) or sighting.target or tkey,
+            class = target and target.class or nil,
+            level = target and target.level or nil,
+            race = target and target.race or nil,
+            guild = target and target.guild or nil,
+            wins = target and (target.kills or 0) or 0,
+            losses = target and (target.deaths or 0) or 0,
+            sightingsCount = target and type(target.sightings) == "table" and #target.sightings or 1,
+            t = t,
+            sighting = sighting,
+          }
+        end
+      end
       cells[key] = cell
     end
   end
@@ -43,6 +70,13 @@ function ns.Heat.Aggregates(mapID, window)
     local age = math.max(0, now - cell.latest)
     cell.weight = math.log(1 + cell.count) * (limit == math.huge and 1 or math.max(0, 1 - age / limit))
     if cell.weight > maxWeight then maxWeight = cell.weight end
+    local list = {}
+    for _, info in pairs(cell.byTarget) do list[#list + 1] = info end
+    table.sort(list, function(a, b) return (a.t or 0) > (b.t or 0) end)
+    cell.targets = list
+    cell.lead = list[1]
+    cell.class = cell.lead and cell.lead.class or nil
+    cell.byTarget = nil
     out[#out + 1] = cell
   end
   for _, cell in ipairs(out) do cell.intensity = maxWeight > 0 and cell.weight / maxWeight or 0 end

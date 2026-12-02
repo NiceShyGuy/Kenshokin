@@ -11,17 +11,210 @@ function P.Clear(provider)
   provider.markers = {}
 end
 
+local function classColor(classFile)
+  if classFile and _G.RAID_CLASS_COLORS and _G.RAID_CLASS_COLORS[classFile] then
+    local c = _G.RAID_CLASS_COLORS[classFile]
+    return c.r or 1, c.g or 0.25, c.b or 0.15
+  end
+  return 1, 0.25, 0.15
+end
+
+local function classLabel(classFile)
+  if type(classFile) ~= "string" or classFile == "" then return "" end
+  if _G.LOCALIZED_CLASS_NAMES_MALE and _G.LOCALIZED_CLASS_NAMES_MALE[classFile] then
+    return _G.LOCALIZED_CLASS_NAMES_MALE[classFile]
+  end
+  return classFile:sub(1, 1):upper() .. classFile:sub(2):lower()
+end
+
+local function ageText(t)
+  if type(t) ~= "number" or t <= 0 then return "?" end
+  local d = math.max(0, ns.Util.Now() - t)
+  if d < 60 then return d .. "s ago" end
+  if d < 3600 then return math.floor(d / 60) .. "m ago" end
+  if d < 86400 then return math.floor(d / 3600) .. "h ago" end
+  return math.floor(d / 86400) .. "d ago"
+end
+
+local RACE_MAP = {
+  scourge = "Undead", ["morto-vivo"] = "Undead", ["no-muerto"] = "Undead", ["no-muerta"] = "Undead",
+  ["mort-vivant"] = "Undead", untoter = "Undead",
+  nightelf = "Night Elf", ["elfo nocturno"] = "Night Elf", ["elfa nocturna"] = "Night Elf",
+  ["elfo de la noche"] = "Night Elf", ["elfa de la noche"] = "Night Elf", ["elfo noturno"] = "Night Elf",
+  ["elfe de la nuit"] = "Night Elf", nachtelf = "Night Elf",
+  bloodelf = "Blood Elf", ["elfo de sangre"] = "Blood Elf", ["elfa de sangre"] = "Blood Elf",
+  ["elfo sangrento"] = "Blood Elf", ["elfe de sang"] = "Blood Elf", blutelf = "Blood Elf",
+  highelf = "High Elf", ["elfo noble"] = "High Elf", ["elfo nobre"] = "High Elf",
+  ["haut-elfe"] = "High Elf", hochelf = "High Elf",
+  humano = "Human", humana = "Human", humain = "Human", mensch = "Human",
+  enano = "Dwarf", enana = "Dwarf", ["anão"] = "Dwarf", nain = "Dwarf", zwerg = "Dwarf",
+  gnomo = "Gnome", gnoma = "Gnome", gnom = "Gnome",
+  orco = "Orc", orque = "Orc", ork = "Orc",
+  trol = "Troll",
+  tauren = "Tauren",
+  draenei = "Draenei",
+  goblin = "Goblin",
+  worgen = "Worgen", huargen = "Worgen",
+}
+
+local function raceLabel(race)
+  if type(race) ~= "string" or race == "" then return nil end
+  return RACE_MAP[race:lower()] or race
+end
+
+local function zoneLabel(s, cell)
+  if type(s) ~= "table" then return "?" end
+  local mapID = tonumber(s.mapID) or (cell and tonumber(cell.mapID))
+  local z
+  if mapID and mapID > 0 and C_Map and type(C_Map.GetMapInfo) == "function" then
+    local ok, info = pcall(C_Map.GetMapInfo, mapID)
+    if ok and type(info) == "table" and type(info.name) == "string" and info.name ~= "" then z = info.name end
+  end
+  if not z or z == "" then z = s.zoneName or s.zone end
+  z = (z and z ~= "") and z or "?"
+  if type(s.x) == "number" and type(s.y) == "number" then
+    return string.format("%s (%.1f, %.1f)", z, s.x * 100, s.y * 100)
+  end
+  return z
+end
+
+local function onPinEnter(self)
+  local cell = self.cell
+  if not cell or not GameTooltip then return end
+  GameTooltip:SetOwner(self, (cell.x or 0) > 0.5 and "ANCHOR_LEFT" or "ANCHOR_RIGHT")
+  local info = cell.lead or (cell.targets and cell.targets[1]) or {}
+  local r, g, b = classColor(info.class or cell.class)
+  GameTooltip:SetText(info.name or "Unknown target", r, g, b)
+  if info.guild and info.guild ~= "" then
+    GameTooltip:AddLine("<" .. tostring(info.guild) .. ">", 0.72, 0.78, 0.85)
+  end
+  local desc = {}
+  if info.level and info.level > 0 then desc[#desc + 1] = "Level " .. tostring(info.level) end
+  local rLbl = raceLabel(info.race)
+  if rLbl and rLbl ~= "" then desc[#desc + 1] = rLbl end
+  local cl = classLabel(info.class or cell.class)
+  if cl ~= "" then desc[#desc + 1] = cl end
+  if #desc > 0 then GameTooltip:AddLine(table.concat(desc, " "), 0.85, 0.85, 0.85) end
+  local reports = info.key and ns.Bounties and ns.Bounties.ForTarget and ns.Bounties.ForTarget(info.key)
+  if type(reports) == "table" and reports[1] then
+    local beri = ns.Beri and ns.Beri.ForTarget and ns.Beri.ForTarget(info.key) or 0
+    local rw = ns.Theme and ns.Theme.Reward and ns.Theme.Reward(reports[1]) or "no reward"
+    GameTooltip:AddLine(string.format("Bounty: %s (%d Beri)", rw, beri), 0.94, 0.72, 0.25)
+  end
+  local s = info.sighting
+  if type(s) == "table" then
+    GameTooltip:AddLine(" ")
+    GameTooltip:AddDoubleLine("Last seen", zoneLabel(s, cell) .. ", " .. ageText(s.t), 1, 1, 1, 0.65, 0.68, 0.72)
+    local cnt = info.sightingsCount or cell.count or 1
+    GameTooltip:AddDoubleLine("Seen", string.format("%d time%s", cnt, cnt == 1 and "" or "s"), 1, 1, 1, 0.65, 0.68, 0.72)
+    GameTooltip:AddDoubleLine("You won / they won", string.format("%d / %d", info.wins or 0, info.losses or 0), 1, 1, 1, 0.65, 0.68, 0.72)
+    GameTooltip:AddLine(" ")
+    local by = s.by
+    if by and by ~= "" and by ~= "WantedDeadOrDead" and by ~= "HeadHunter" and by ~= "External" then
+      GameTooltip:AddLine("Seen here " .. ageText(s.t) .. " by " .. tostring(by), 0.65, 0.68, 0.72)
+    else
+      GameTooltip:AddLine("Seen here " .. ageText(s.t), 0.65, 0.68, 0.72)
+    end
+  end
+  if (_G.C_AddOns and _G.C_AddOns.IsAddOnLoaded and _G.C_AddOns.IsAddOnLoaded("ShortestPathForever"))
+    or (_G.IsAddOnLoaded and _G.IsAddOnLoaded("ShortestPathForever")) then
+    GameTooltip:AddLine(" ")
+    GameTooltip:AddLine("Shift-click to plan a journey here", 0.25, 0.85, 0.25)
+  end
+  GameTooltip:Show()
+end
+
+local function onPinLeave()
+  if GameTooltip then GameTooltip:Hide() end
+end
+
+local function onPinMouseUp(self, button)
+  if button ~= "LeftButton" or not (IsShiftKeyDown and IsShiftKeyDown()) then return end
+  if _G.WorldMapFrame and type(_G.WorldMapFrame.ProcessCanvasClickHandlers) == "function" then
+    local ok, handled = pcall(_G.WorldMapFrame.ProcessCanvasClickHandlers, _G.WorldMapFrame, "LeftButton")
+    if ok and handled then return end
+  end
+  local s = self.cell and self.cell.lead and self.cell.lead.sighting
+  local mapID = s and tonumber(s.mapID) or (_G.WorldMapFrame and _G.WorldMapFrame.GetMapID and _G.WorldMapFrame:GetMapID())
+  local x = (s and tonumber(s.x)) or (self.cell and self.cell.x)
+  local y = (s and tonumber(s.y)) or (self.cell and self.cell.y)
+  if mapID and x and y and _G.C_Map and _G.C_Map.SetUserWaypoint and _G.UiMapPoint and _G.UiMapPoint.CreateFromCoordinates then
+    local pt = _G.UiMapPoint.CreateFromCoordinates(mapID, x, y)
+    if pt then
+      pcall(_G.C_Map.SetUserWaypoint, pt)
+      if _G.C_SuperTrack and _G.C_SuperTrack.SetSuperTrackedUserWaypoint then
+        pcall(_G.C_SuperTrack.SetSuperTrackedUserWaypoint, true)
+      end
+      if _G.ShortestPathForeverTravelToPinButton and type(_G.ShortestPathForeverTravelToPinButton.Click) == "function" then
+        pcall(_G.ShortestPathForeverTravelToPinButton.Click, _G.ShortestPathForeverTravelToPinButton)
+      end
+    end
+  end
+end
+
+local function setupMarker(marker)
+  marker:EnableMouse(true)
+  marker:SetScript("OnEnter", onPinEnter)
+  marker:SetScript("OnLeave", onPinLeave)
+  marker:SetScript("OnMouseUp", onPinMouseUp)
+end
+
+local function canvasScale(parent)
+  if parent and type(parent.GetEffectiveScale) == "function" then
+    local base = (_G.WorldMapFrame and type(_G.WorldMapFrame.GetEffectiveScale) == "function" and _G.WorldMapFrame:GetEffectiveScale())
+      or (_G.UIParent and type(_G.UIParent.GetEffectiveScale) == "function" and _G.UIParent:GetEffectiveScale())
+      or 1
+    local ok, eff = pcall(parent.GetEffectiveScale, parent)
+    if ok and type(eff) == "number" and eff > 0 and base > 0 then
+      return eff / base
+    end
+  end
+  local sc = _G.WorldMapFrame and _G.WorldMapFrame.ScrollContainer
+  if sc and type(sc.GetCanvasScale) == "function" then
+    local ok, s = pcall(sc.GetCanvasScale, sc)
+    if ok and type(s) == "number" and s > 0 then return s end
+  end
+  return 1
+end
+
+function P.Rescale(parent, provider)
+  if not parent or not provider or not provider.markers then return end
+  local scale = canvasScale(parent)
+  if provider._lastScale and math.abs(scale - provider._lastScale) < 0.01 then return end
+  provider._lastScale = scale
+  local width = parent.GetWidth and parent:GetWidth() or 0
+  local height = parent.GetHeight and parent:GetHeight() or 0
+  if width <= 0 or height <= 0 then return end
+  for _, marker in ipairs(provider.markers) do
+    if marker:IsShown() and marker._x and marker._y then
+      marker:SetScale(1 / scale)
+      marker:ClearAllPoints()
+      marker:SetPoint("CENTER", parent, "TOPLEFT", marker._x * width * scale, -marker._y * height * scale)
+    end
+  end
+end
+
 function P.Place(parent, cell)
   if not parent or not cell or cell.x < 0 or cell.x > 1 or cell.y < 0 or cell.y > 1 then return nil end
   local marker = CreateFrame("Frame", nil, parent)
-  local size = math.min(24, 8 + (cell.count or 1) * 2)
-  marker:SetSize(size, size)
+  marker:SetSize(10, 10)
+  local scale = canvasScale(parent)
+  marker:SetScale(1 / scale)
+  local bg = marker:CreateTexture(nil, "BACKGROUND")
+  bg:SetAllPoints()
+  bg:SetColorTexture(0, 0, 0, 0.85)
   local texture = marker:CreateTexture(nil, "OVERLAY")
-  texture:SetAllPoints()
-  texture:SetColorTexture(1, 0.15, 0.05, math.min(0.85, 0.2 + (cell.intensity or 0) * 0.65))
+  texture:SetPoint("TOPLEFT", 1, -1)
+  texture:SetPoint("BOTTOMRIGHT", -1, 1)
+  local r, g, b = classColor(cell.class)
+  texture:SetColorTexture(r, g, b, math.min(0.95, 0.65 + (cell.intensity or 0) * 0.3))
+  marker.cell = cell
+  setupMarker(marker)
+  local baseLvl = parent.GetFrameLevel and parent:GetFrameLevel() or 1
+  marker:SetFrameLevel(math.min(9500, baseLvl + 2500))
   local width, height = parent:GetWidth(), parent:GetHeight()
   if not width or width <= 0 then return nil end
-  marker:SetPoint("CENTER", parent, "TOPLEFT", cell.x * width, -cell.y * height)
+  marker:SetPoint("CENTER", parent, "TOPLEFT", cell.x * width * scale, -cell.y * height * scale)
   marker:Show()
   return marker
 end
@@ -31,6 +224,7 @@ function P.Sync(parent, provider, points)
   provider.markers = provider.markers or {}
   local width = parent and parent.GetWidth and parent:GetWidth() or 0
   local height = parent and parent.GetHeight and parent:GetHeight() or 0
+  local scale = canvasScale(parent)
   local used = 0
   for _, cell in ipairs(points or {}) do
     local x, y = tonumber(cell.x), tonumber(cell.y)
@@ -39,18 +233,31 @@ function P.Sync(parent, provider, points)
       local marker = provider.markers[used]
       if not marker then
         marker = CreateFrame("Frame", nil, parent)
+        marker.bg = marker:CreateTexture(nil, "BACKGROUND")
+        marker.bg:SetAllPoints()
+        marker.bg:SetColorTexture(0, 0, 0, 0.85)
         marker.texture = marker:CreateTexture(nil, "OVERLAY")
-        marker.texture:SetAllPoints()
+        marker.texture:SetPoint("TOPLEFT", 1, -1)
+        marker.texture:SetPoint("BOTTOMRIGHT", -1, 1)
+        setupMarker(marker)
         provider.markers[used] = marker
       end
+      marker.cell = cell
+      marker._x = x
+      marker._y = y
       marker:SetParent(parent)
+      local baseLvl = parent.GetFrameLevel and parent:GetFrameLevel() or 1
+      marker:SetFrameLevel(math.min(9500, baseLvl + 5))
       marker:ClearAllPoints()
-      marker:SetSize(math.min(24, 8 + (cell.count or 1) * 2), math.min(24, 8 + (cell.count or 1) * 2))
-      marker.texture:SetColorTexture(1, 0.15, 0.05, math.min(0.85, 0.2 + (cell.intensity or 0) * 0.65))
-      marker:SetPoint("CENTER", parent, "TOPLEFT", x * width, -y * height)
+      marker:SetSize(10, 10)
+      marker:SetScale(1 / scale)
+      local r, g, b = classColor(cell.class)
+      marker.texture:SetColorTexture(r, g, b, math.min(0.95, 0.65 + (cell.intensity or 0) * 0.3))
+      marker:SetPoint("CENTER", parent, "TOPLEFT", x * width * scale, -y * height * scale)
       marker:Show()
     end
   end
+  provider._lastScale = scale
   for index = used + 1, #provider.markers do provider.markers[index]:Hide() end
 end
 

@@ -8,7 +8,7 @@
 ## Version: 0.1.0
 ## SavedVariables: KenshokinDB, KenshokinDB
 ## SavedVariablesPerCharacter: KenshokinCharDB, KenshokinCharDB
-## OptionalDeps: Spy, LayerSwap, OpenMap, WantedDeadOrDead, HeadHunter, BankaiHub, DeathNote, Hitlist, GankYouVeryMuch
+## OptionalDeps: LayerSwap, OpenMap, WantedDeadOrDead, BankaiHub, HeadHunter
 
 Libs\Libs.xml
 Core\Init.lua
@@ -27,13 +27,9 @@ Adapters\Adapter.lua
 Net\Transport.lua
 Adapters\Passive.lua
 Adapters\Channel.lua
-Adapters\Spy.lua
 Adapters\Wanted.lua
-Adapters\HeadHunter.lua
 Adapters\BankaiHub.lua
-Adapters\DeathNote.lua
-Adapters\Hitlist.lua
-Adapters\GankYou.lua
+Adapters\HeadHunter.lua
 World\Layer.lua
 World\Heat.lua
 Map\Pins.lua
@@ -52,6 +48,7 @@ UI\Blacklist.lua
 UI\Settings.lua
 UI\Discord.lua
 UI\MainWindow.lua
+UI\Nearby.lua
 UI\Minimap.lua
 UI\Tooltip.lua
 UI\Commands.lua

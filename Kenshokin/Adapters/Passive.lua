@@ -1,6 +1,6 @@
 local _, ns = ...
 
-ns.Passive = { prefixes = { WNTD = "WantedDeadOrDead", DeathNote = "DeathNote", HitlistG = "Hitlist", GankYVM = "GankYouVeryMuch" }, buffers = {} }
+ns.Passive = { prefixes = { WNTD = "WantedDeadOrDead", HeadHunter = "HeadHunter" }, buffers = {} }
 local P = ns.Passive
 local MAX_ASSEMBLIES, TIMEOUT = 32, 30
 
@@ -67,21 +67,22 @@ local function confirmGuild(prefix)
 end
 
 function P.OnMessage(prefix, message, distribution, sender)
-  if not P.prefixes[prefix] or distribution ~= "GUILD" or type(message) ~= "string" or #message > 255 then return end
-  if not guildSender(sender) or not knownGuildAllows() then return end
+  if not P.prefixes[prefix] or type(message) ~= "string" or #message > 255 then return end
+  if prefix == "WNTD" then
+    if distribution ~= "GUILD" or not guildSender(sender) or not knownGuildAllows() then return end
+  elseif distribution ~= "GUILD" and distribution ~= "CHANNEL" and distribution ~= "WHISPER" then
+    return
+  end
   local db = ns.DB.Get()
   if db then
     db.stats.lastPassive = { prefix = prefix, sender = sender, at = ns.Util.Now() }
   end
-  confirmGuild(prefix)
-  if prefix == "HitlistG" then
-    ns.HitlistAdapter.OnMessage(prefix, message, distribution, sender)
-  elseif prefix == "DeathNote" then
-    ns.DeathNoteAdapter.OnMessage(prefix, message, distribution, sender)
-  elseif prefix == "GankYVM" then
-    ns.GankYouAdapter.OnMessage(prefix, message, distribution, sender)
-  elseif prefix == "WNTD" and ns.WantedAdapter.OnGuild then
+  if distribution == "GUILD" then confirmGuild(prefix) end
+  if ns.Adapter and ns.Adapter.Touch then ns.Adapter.Touch(P.prefixes[prefix]) end
+  if prefix == "WNTD" and ns.WantedAdapter and ns.WantedAdapter.OnGuild then
     ns.WantedAdapter.OnGuild(message, sender)
+  elseif prefix == "HeadHunter" and ns.HeadHunterAdapter and ns.HeadHunterAdapter.OnMessage then
+    ns.HeadHunterAdapter.OnMessage(message, sender)
   end
 end
 

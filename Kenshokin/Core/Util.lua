@@ -50,8 +50,18 @@ function U.KeyFromGUID(guid)
   if not GetPlayerInfoByGUID then return nil end
   local ok, _, _, _, _, _, name, realm = pcall(GetPlayerInfoByGUID, guid)
   if not ok or type(name) ~= "string" then return nil end
-  if type(realm) == "string" and realm ~= "" then name = name .. "-" .. realm end
+  if not U.IsSecret(realm) and type(realm) == "string" and realm ~= "" then name = name .. " " .. realm end
   return U.NameKey(name), U.SafeName(name)
+end
+
+function U.FullUnitName(unit)
+  if not UnitName then return nil end
+  local name, surname = UnitName(unit)
+  if U.IsSecret(name) or type(name) ~= "string" or name == "" then return nil end
+  if not U.IsSecret(surname) and type(surname) == "string" and surname ~= "" then
+    return U.SafeName(name .. " " .. surname)
+  end
+  return U.SafeName(name)
 end
 
 function U.NewID(prefix)
@@ -63,8 +73,7 @@ function U.IsSecret(value)
 end
 
 function U.PlayerName()
-  local name = UnitName and UnitName("player")
-  return U.SafeName(name) or "Unknown"
+  return U.FullUnitName("player") or "Unknown"
 end
 
 function U.PlayerKey()
@@ -91,13 +100,15 @@ end
 
 function U.CopperToGold(copper)
   copper = math.floor(tonumber(copper) or 0)
-  if copper <= 0 then return "0g" end
+  if copper <= 0 then return "" end
   local gold = math.floor(copper / 10000)
   local silver = math.floor((copper % 10000) / 100)
   local rest = copper % 100
-  if silver == 0 and rest == 0 then return gold .. "g" end
-  if rest == 0 then return string.format("%dg %ds", gold, silver) end
-  return string.format("%dg %ds %dc", gold, silver, rest)
+  local parts = {}
+  if gold > 0 then parts[#parts + 1] = gold .. "g" end
+  if silver > 0 then parts[#parts + 1] = silver .. "s" end
+  if rest > 0 then parts[#parts + 1] = rest .. "c" end
+  return table.concat(parts, " ")
 end
 
 function U.Hash(text)

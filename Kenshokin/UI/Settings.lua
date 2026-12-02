@@ -3,9 +3,9 @@ local _, ns = ...
 ns.SettingsUI = {}
 local S = ns.SettingsUI
 local BOOLS = {
-  popup = true, spyBridge = true, guildSync = true, guildDiscovery = true,
+  popup = true, popupFlash = true, spyBridge = true, guildSync = true, guildDiscovery = true,
   groupSync = true, sound = true, flash = true, heatMap = true, bankaiChannel = true,
-  bankaiLanes = true, shareSightings = true, privacyCoords = true,
+  bankaiLanes = true, shareSightings = true, privacyCoords = true, nearby = true, proofShots = true, disableWantedNearby = true,
 }
 local ENUMS = { sort = { beri = true, gold = true }, unverified = { show = true, hide = true, grey = true }, mapWindow = { all = true, ["30d"] = true, ["7d"] = true, session = true } }
 
@@ -22,6 +22,9 @@ function S.Set(key, value)
   db.settings[key] = value
   if key == "bankaiChannel" or key == "bankaiLanes" then
     if ns.Channel and ns.Channel.SyncBankai then ns.Channel.SyncBankai() end
+  end
+  if key == "disableWantedNearby" then
+    if ns.WantedAdapter and ns.WantedAdapter.SyncNearbyWindow then ns.WantedAdapter.SyncNearbyWindow() end
   end
   if key == "heatMap" then
     if ns.MapBlizzard then
@@ -42,7 +45,7 @@ function S.Get(key)
   return db.settings[key]
 end
 
-local GUILD_ADDONS = { WantedDeadOrDead = true, DeathNote = true, Hitlist = true, GankYouVeryMuch = true }
+local GUILD_ADDONS = { WantedDeadOrDead = true }
 
 function S.AddGuild(name)
   name = ns.Util.SafeName(name)
@@ -51,7 +54,7 @@ function S.AddGuild(name)
   if not key or not db then return false end
   local existing = db.knownGuilds[key]
   local addons = type(existing) == "table" and type(existing.addons) == "table" and existing.addons or {
-    WantedDeadOrDead = true, DeathNote = true, Hitlist = true, GankYouVeryMuch = true,
+    WantedDeadOrDead = true,
   }
   db.knownGuilds[key] = {
     name = name,
@@ -80,4 +83,93 @@ function S.RemoveGuild(name)
   if not key or not db then return false end
   db.knownGuilds[key] = nil
   return true
+end
+
+local WANTED_NEARBY_ITEMS = {
+  "icon", "className", "level", "guild", "bounty", "kos", "state",
+  "record", "health", "tint", "targeting", "pvp", "fade",
+}
+
+function S.ApplyRecommendedAddonSettings()
+  local applied = {}
+  local wanted = _G.Wanted
+  if type(wanted) == "table" and type(wanted.db) == "table" and type(wanted.db.settings) == "table" then
+    local ws = wanted.db.settings
+    ws.detect = type(ws.detect) == "table" and ws.detect or {}
+    ws.nearby = type(ws.nearby) == "table" and ws.nearby or {}
+    local d, n = ws.detect, ws.nearby
+    d.autoShow = false
+    d.alerts = "none"
+    d.sound = false
+    d.stealth = false
+    d.deathCard = false
+    ws.callingCards = false
+    d.targetWarn = false
+    d.sounds = type(d.sounds) == "table" and d.sounds or {}
+    for _, kind in ipairs({ "enemy", "important", "stealth", "targeted" }) do
+      if wanted.Alerts and type(wanted.Alerts.SetSoundChoice) == "function" then
+        pcall(wanted.Alerts.SetSoundChoice, wanted.Alerts, kind, "none")
+      else
+        d.sounds[kind] = "none"
+      end
+    end
+    n.opacity = 0.25
+    n.scale = 0.8
+    d.autoHide = 600
+    n.layout = "compact"
+    for _, key in ipairs(WANTED_NEARBY_ITEMS) do n[key] = nil end
+    d.sharedAlerts = false
+    d.mapPins = false
+    ws.showTools = false
+    ws.proofShots = false
+    ws.statsMap = false
+    if wanted.NearbyWindow then
+      if type(wanted.NearbyWindow.SetScale) == "function" then pcall(wanted.NearbyWindow.SetScale, wanted.NearbyWindow, 0.8) end
+      if type(wanted.NearbyWindow.ForceLayout) == "function" then pcall(wanted.NearbyWindow.ForceLayout, wanted.NearbyWindow) end
+    end
+    if wanted.WarMap and type(wanted.WarMap.Refresh) == "function" then pcall(wanted.WarMap.Refresh, wanted.WarMap) end
+    if wanted.UI and type(wanted.UI.Refresh) == "function" then pcall(wanted.UI.Refresh, wanted.UI) end
+    local kdb = ns.DB and ns.DB.Get and ns.DB.Get()
+    if kdb and kdb.settings then kdb.settings.disableWantedNearby = true end
+    if ns.WantedAdapter and ns.WantedAdapter.SyncNearbyWindow then ns.WantedAdapter.SyncNearbyWindow() end
+    applied[#applied + 1] = "WantedDeadOrDead"
+  end
+
+  local hh = _G.HeadHunter_DB
+  if type(hh) == "table" and type(hh.settings) == "table" then
+    local hs = hh.settings
+    hs.alerts = type(hs.alerts) == "table" and hs.alerts or {}
+    hs.minimap = type(hs.minimap) == "table" and hs.minimap or {}
+    local ha = hs.alerts
+    ha.enabled = false
+    ha.sound = false
+    ha.popups = false
+    ha.shame = false
+    ha.duelSpots = false
+    hs.screenshots = false
+    hs.relay = true
+    hs.mapPins = true
+    hs.tooltip = false
+    hs.organizerMarks = false
+    hs.wantedMarks = false
+    hs.shameMarks = false
+    hs.bountyMarks = false
+    hs.minimap.hidden = false
+    ha.hotspotContinent = "never"
+    hs.hotspotMapContinent = "never"
+    ha.nearFights = true
+    ha.whisperInvite = true
+    ha.glassPopup = false
+    ha.glassPopupSound = false
+    ha.glassThanks = false
+    ha.glassThanksSound = false
+    applied[#applied + 1] = "HeadHunter"
+  end
+
+  if #applied == 0 then
+    return false, "Neither WantedDeadOrDead nor HeadHunter is loaded."
+  end
+  local msg = "Applied recommended settings for " .. table.concat(applied, ", ") .. "."
+  if _G.HeadHunter_DB then msg = msg .. " Run /reload to apply all HeadHunter changes." end
+  return true, msg
 end

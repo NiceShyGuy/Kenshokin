@@ -25,14 +25,30 @@ end
 local function remember(target, record)
   local now = ns.Util.Now()
   target.sightings = prune(target.sightings, now)
-  for _, existing in ipairs(target.sightings) do
+  local isGeneric = function(by)
+    return not by or by == "" or by == "WantedDeadOrDead" or by == "HeadHunter" or by == "External"
+  end
+  for idx, existing in ipairs(target.sightings) do
     if existing.t == record.t and existing.by == record.by then return false end
+    if isGeneric(existing.by) and not isGeneric(record.by) and math.abs((tonumber(existing.t) or 0) - (tonumber(record.t) or 0)) <= 60 then
+      target.sightings[idx] = record
+      local db = ns.DB.Get()
+      db.sightings[target.key] = target.sightings
+      if not target.lastSighting or (tonumber(record.t) or 0) >= (tonumber(target.lastSighting.t) or 0) - 60 then
+        target.lastSighting = record
+      end
+      return true
+    end
   end
   target.sightings[#target.sightings + 1] = record
   while #target.sightings > MAX_SIGHTINGS do table.remove(target.sightings, 1) end
   local db = ns.DB.Get()
   db.sightings[target.key] = target.sightings
-  if not target.lastSighting or (tonumber(record.t) or 0) >= (tonumber(target.lastSighting.t) or 0) then
+  local prev = target.lastSighting
+  local keepPrev = prev and prev.by and prev.by ~= "WantedDeadOrDead" and prev.by ~= "HeadHunter" and prev.by ~= "External"
+    and (record.by == "WantedDeadOrDead" or record.by == "HeadHunter" or record.by == "External")
+    and math.abs((tonumber(prev.t) or 0) - (tonumber(record.t) or 0)) <= 60
+  if not prev or (not keepPrev and (tonumber(record.t) or 0) >= (tonumber(prev.t) or 0)) then
     target.lastSighting = record
   end
   ns.Targets.AddHeat(target.key, record.mapID, ns.Util.SameCharacter(record.by, ns.Util.PlayerName()))
@@ -40,8 +56,6 @@ local function remember(target, record)
 end
 
 local function scanning()
-  local state = ns.Adapter and ns.Adapter.State and ns.Adapter.State("Spy", "Spy") or "absent"
-  if state == "loaded" and ns.DB.Get() and ns.DB.Get().settings.spyBridge == false then return false end
   return true
 end
 
@@ -61,13 +75,15 @@ end
 local function spot(unit)
   if not scanning() or not unit or not UnitIsPlayer or not UnitIsPlayer(unit) or UnitIsUnit(unit, "player") then return end
   if UnitCanAttack and not UnitCanAttack("player", unit) then return end
-  local name, realm = UnitName(unit)
-  if ns.Util.IsSecret(name) or type(name) ~= "string" then return end
-  if type(realm) == "string" and realm ~= "" and not name:find("-", 1, true) then name = name .. "-" .. realm end
+  local name = ns.Util.FullUnitName(unit)
+  if not name then return end
   local className, classFile = UnitClass(unit)
+  local race = UnitRace and UnitRace(unit) or nil
+  local rawLevel = UnitLevel and tonumber(UnitLevel(unit)) or 0
+  local level = (rawLevel and rawLevel > 0) and rawLevel or nil
   local _, guild = nil, GetGuildInfo and GetGuildInfo(unit) or nil
   local target = ns.Targets.Touch(name, {
-    class = classFile or className, level = UnitLevel(unit), guild = guild, zone = GetZoneText(),
+    class = classFile or className, level = level, race = race, guild = guild, zone = GetZoneText(),
     guid = UnitGUID and UnitGUID(unit) or nil,
   })
   if not target then return end
@@ -87,6 +103,13 @@ local function spot(unit)
   target.lastBroadcast = now
   if ns.Bounties.ForTarget(target.key) then
     ns.Events.Emit("BOUNTY_SPOTTED", target, record)
+    if ns.HeadHunterAdapter and ns.HeadHunterAdapter.SendSighting then
+      ns.HeadHunterAdapter.SendSighting(target.name, mapID, now, x, y)
+    end
+    if ns.WantedAdapter and ns.WantedAdapter.SendSighting then
+      if ns.WantedAdapter.TrackTarget then ns.WantedAdapter.TrackTarget(target.name, target.guid) end
+      ns.WantedAdapter.SendSighting(target, record)
+    end
     local settings = ns.DB.Get().settings
     if settings.shareSightings ~= false and ns.Transport then
       local sx, sy = x, y
@@ -94,9 +117,9 @@ local function spot(unit)
         sx, sy = math.floor(sx * 100) / 100, math.floor(sy * 100) / 100
       end
       ns.Transport.Send("SIGHTING", {
-        target.key, now, record.zoneName or "", mapID or 0, sx and string.format("%.4f", sx) or "0",
-        sy and string.format("%.4f", sy) or "0", layerSource == "shared" and (layer or "") or "",
-        ns.Util.PlayerName(),
+        target.key, now, record.zoneName or "-", mapID or 0, sx and string.format("%.4f", sx) or "0",
+        sy and string.format("%.4f", sy) or "0", layerSource == "shared" and (layer or "-") or "-",
+        ns.Util.PlayerName(), classFile or className or "-", level or 0, race or "-", guild or "-", target.guid or "-",
       })
     end
   end
@@ -107,22 +130,39 @@ function S.ImportWire(fields, sender)
   local key, timestamp = ns.Util.NameKey(fields[1]) or fields[1], tonumber(fields[2])
   local now = ns.Util.Now()
   if not key or not timestamp or math.abs(now - timestamp) > STALE then return false end
-  if not trusted(sender) or ns.Util.SameCharacter(sender, key) or ns.Util.SameCharacter(sender, fields[1]) then return false end
+  if ns.Util.SameCharacter(sender, key) or ns.Util.SameCharacter(sender, fields[1]) then return false end
   if not ns.Bounties.ForTarget(key) then return false end
-  local target = ns.DB.Get().targets[key]
+  local class = fields[9] and fields[9] ~= "-" and fields[9] ~= "" and fields[9] or nil
+  local level = tonumber(fields[10])
+  if level and level <= 0 then level = nil end
+  local race = fields[11] and fields[11] ~= "-" and fields[11] ~= "" and ns.Util.Sanitize(fields[11], 32) or nil
+  local guild = fields[12] and fields[12] ~= "-" and fields[12] ~= "" and ns.Util.Sanitize(fields[12], 48) or nil
+  local guid = fields[13] and fields[13] ~= "-" and fields[13] ~= "" and tostring(fields[13]):find("^Player%-") and fields[13] or nil
+  local target = ns.DB.Get().targets[key] or ns.Targets.Touch(fields[1])
   if not target then return false end
+  if class or level or race or guild or guid then
+    ns.Targets.Touch(target.name or fields[1], { class = class, level = level, race = race, guild = guild, guid = guid })
+  end
   local x, y = tonumber(fields[5]), tonumber(fields[6])
   if (x and (x < 0 or x > 1)) or (y and (y < 0 or y > 1)) then return false end
+  local zoneName = fields[3] ~= "-" and ns.Util.Sanitize(fields[3], 80) or ""
+  local layerVal = fields[7] ~= "" and fields[7] ~= "-" and fields[7] or nil
   local record = {
     targetKey = key, t = timestamp, by = ns.Util.SafeName(sender) or sender,
-    zoneName = ns.Util.Sanitize(fields[3], 80), mapID = tonumber(fields[4]), x = x, y = y,
-    layer = fields[7] ~= "" and fields[7] or nil, layerSource = fields[7] ~= "" and "shared" or nil,
+    zoneName = zoneName, mapID = tonumber(fields[4]), x = x, y = y,
+    layer = layerVal, layerSource = layerVal and "shared" or nil,
   }
   if target.lastSighting and (tonumber(target.lastSighting.t) or 0) > timestamp and target.lastSighting.by == record.by then
     return false
   end
   if not remember(target, record) then return false end
+  if target.guid and ns.WantedAdapter and ns.WantedAdapter.TrackTarget then
+    ns.WantedAdapter.TrackTarget(target.name, target.guid, target)
+  end
   ns.Events.Emit("BOUNTY_SPOTTED", target, record)
+  if ns.WantedAdapter and ns.WantedAdapter.SendSighting then
+    ns.WantedAdapter.SendSighting(target, record)
+  end
   return true
 end
 
@@ -141,6 +181,60 @@ function S.Init()
       if unit then spot(unit) end
     end
   end)
+end
+
+function S.RecordExternal(name, info)
+  if type(info) ~= "table" then return false end
+  local safeName = ns.Util.SafeName(name)
+  local key = safeName and ns.Util.NameKey(safeName)
+  if not key then return false end
+  if ns.Bounties and not ns.Bounties.ForTarget(key) then return false end
+  local t = tonumber(info.t) or 0
+  if t <= 0 or t > ns.Util.Now() + 300 then return false end
+  local mapID = tonumber(info.mapID)
+  local x, y = tonumber(info.x), tonumber(info.y)
+  if x and (x < 0 or x > 1) then x = nil end
+  if y and (y < 0 or y > 1) then y = nil end
+  local zoneName = ""
+  if mapID and mapID > 0 and C_Map and type(C_Map.GetMapInfo) == "function" then
+    local ok, mapInfo = pcall(C_Map.GetMapInfo, mapID)
+    if ok and type(mapInfo) == "table" and type(mapInfo.name) == "string" and mapInfo.name ~= "" then
+      zoneName = ns.Util.Sanitize(mapInfo.name, 80)
+    end
+  end
+  if zoneName == "" then
+    zoneName = ns.Util.Sanitize(info.zoneName or "", 80)
+  end
+  local target = ns.Targets.Touch(safeName, {
+    class = info.class,
+    level = tonumber(info.level),
+    race = info.race,
+    guild = info.guild,
+    kills = tonumber(info.wins),
+    deaths = tonumber(info.losses),
+    zone = zoneName ~= "" and zoneName or nil,
+    guid = info.guid,
+  })
+  if not target then return false end
+  local record = {
+    t = t,
+    targetKey = key,
+    by = ns.Util.SafeName(info.by) or info.source or "External",
+    mapID = mapID,
+    x = x,
+    y = y,
+    zoneName = zoneName ~= "" and zoneName or nil,
+    layer = info.layer,
+    layerSource = info.layer and "shared" or nil,
+  }
+  local ok = remember(target, record)
+  if target.guid and ns.WantedAdapter and ns.WantedAdapter.TrackTarget and ns.Bounties and ns.Bounties.ForTarget and ns.Bounties.ForTarget(key) then
+    ns.WantedAdapter.TrackTarget(target.name, target.guid, target)
+  end
+  if ok and ns.Bounties and ns.Bounties.ForTarget and ns.Bounties.ForTarget(key) then
+    ns.Events.Emit("BOUNTY_SPOTTED", target, record)
+  end
+  return ok
 end
 
 ns.Events.On("NAME_PLATE_UNIT_ADDED", function(unit) spot(unit) end)

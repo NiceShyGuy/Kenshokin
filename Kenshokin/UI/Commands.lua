@@ -34,8 +34,6 @@ function ns.Commands.Phase0Text()
   say("client build " .. tostring(build) .. ". Network delivery is not measured from this command.")
   local addons = C_AddOns and type(C_AddOns.IsAddOnLoaded) == "function" and type(C_AddOns.GetAddOnInfo) == "function"
   say("C_AddOns loaded/info " .. tostring(addons == true))
-  local spy = _G.Spy
-  say("Spy global " .. tostring(type(spy) == "table") .. " AddKOSData " .. tostring(type(spy) == "table" and type(spy.AddKOSData) == "function"))
   local api = _G.OpenMapAPI
   local stitched = api and type(api.IsStitched) == "function" and select(1, pcall(api.IsStitched)) or false
   say("OpenMapAPI " .. tostring(type(api) == "table") .. " IsStitched callable " .. tostring(type(api) == "table" and type(api.IsStitched) == "function") .. " call-ok " .. tostring(stitched == true))
@@ -53,15 +51,13 @@ function ns.Commands.Run(text)
   if command == "" then
     ns.MainWindow.Toggle()
   elseif command == "post" then
-    show(7)
+    show(5)
     if ns.MainWindow.Prefill then ns.MainWindow.Prefill(rest) end
   elseif command == "board" then
     show(1)
-  elseif command == "heat" then
-    show(3)
   elseif command == "top" then
     if ns.MainWindow.SetPeriod then ns.MainWindow.SetPeriod(extra == "all" and "all" or extra == "day" and "day" or extra == "month" and "month" or "week") end
-    show(4)
+    show(2)
   elseif command == "ban" then
     local action, name = rest:match("^(%S+)%s*(.-)$")
     action = action and action:lower() or ""
@@ -78,14 +74,7 @@ function ns.Commands.Run(text)
       if not any then print("Kenshokin: no bans.") end
       show(5)
     else
-      show(5)
-    end
-  elseif command == "spy" then
-    if extra == "off" then ns.SettingsUI.Set("spyBridge", false); print("Kenshokin: Spy bridge off.")
-    elseif extra == "on" then ns.SettingsUI.Set("spyBridge", true); print("Kenshokin: Spy bridge on.")
-    else
-      local loaded = C_AddOns and C_AddOns.IsAddOnLoaded and C_AddOns.IsAddOnLoaded("Spy")
-      print(string.format("Kenshokin: Spy bridge is %s. Spy loaded: %s.", tostring(ns.SettingsUI.Get("spyBridge")), tostring(loaded == true)))
+      show(3)
     end
   elseif command == "dispute" then
     if rest == "" or not ns.Payments or not ns.Payments.Dispute then

@@ -66,20 +66,32 @@ end
 function P.ConfirmReceived(reportID)
   local report = ns.DB.Get().reports[reportID]
   if not report or (report.state ~= "claimed" and report.state ~= "dispute") then return false end
-  if not ns.Util.SameCharacter(ns.Util.PlayerName(), report.hunter) then return false end
+  local isHunter = ns.Util.SameCharacter(ns.Util.PlayerName(), report.hunter) or P.HasConfirmedKill(report.targetKey)
+  if not isHunter then return false end
   report.state = "paid"
   return finishPaid(report, report.verified and "hunter-confirmed" or "manual")
 end
 
 function P.NoteInbox(sender, subject, money)
   if type(subject) ~= "string" then return false end
-  local id = subject:match("Kenshokin bounty%s+(.+)")
+  local id = subject:match("Kenshokin bounty%s+(%S+)")
   local report = id and ns.DB.Get().reports[id]
   if not report then return false end
   report.inboxMatch = { sender = sender, money = money, at = ns.Util.Now() }
   ns.Events.Emit("PAYMENT_MATCH", report)
+  if (report.state == "claimed" or report.state == "dispute") and ns.Util.SameCharacter(sender, report.poster) then
+    local owed = (report.reward and report.reward.kind == "gold") and (tonumber(report.reward.amount) or 0) or 0
+    if owed == 0 or (tonumber(money) or 0) >= owed then
+      report.state = "paid"
+      return finishPaid(report, "poster-mail", false)
+    end
+  end
   return true
 end
+
+ns.Events.On("MAIL_MATCH", function(sender, subject, money)
+  P.NoteInbox(sender, subject, money)
+end)
 
 function P.ImportPaid(fields, sender)
   if type(fields) ~= "table" or #fields ~= 2 then return false end
@@ -102,9 +114,86 @@ local function hunterFromAttacker(guid)
   local prefix = IsInRaid and IsInRaid() and "raid" or "party"
   for index = 1, count do
     local unit = prefix .. index
-    if UnitGUID and UnitGUID(unit) == guid then return ns.Util.SafeName(UnitName(unit)) end
+    if UnitGUID and UnitGUID(unit) == guid then return ns.Util.FullUnitName(unit) end
   end
   return nil
+end
+
+local proofQueue, proofBusy, proofStamp, proofDriver = {}, false, nil, nil
+
+local function nextProofShot()
+  if proofBusy or #proofQueue == 0 or (InCombatLockdown and InCombatLockdown()) then return end
+  if type(_G.Screenshot) ~= "function" or not _G.CreateFrame or not _G.UIParent then
+    proofQueue = {}
+    return
+  end
+  local item = table.remove(proofQueue, 1)
+  proofBusy = true
+  if not proofStamp then
+    proofStamp = _G.CreateFrame("Frame", nil, _G.UIParent, _G.BackdropTemplateMixin and "BackdropTemplate" or nil)
+    proofStamp:SetFrameStrata("FULLSCREEN_DIALOG")
+    proofStamp:SetSize(720, 74)
+    proofStamp:SetPoint("TOP", 0, -120)
+    if proofStamp.SetBackdrop then
+      proofStamp:SetBackdrop({
+        bgFile = "Interface/Buttons/WHITE8X8",
+        edgeFile = "Interface/Buttons/WHITE8X8",
+        edgeSize = 1,
+      })
+      proofStamp:SetBackdropColor(0.06, 0.03, 0.03, 0.92)
+      proofStamp:SetBackdropBorderColor(0.82, 0.22, 0.18, 0.95)
+    end
+    proofStamp.title = proofStamp:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    proofStamp.title:SetPoint("TOP", 0, -10)
+    proofStamp.title:SetTextColor(0.95, 0.30, 0.24)
+    proofStamp.line1 = proofStamp:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    proofStamp.line1:SetPoint("TOP", proofStamp.title, "BOTTOM", 0, -6)
+    proofStamp.line2 = proofStamp:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    proofStamp.line2:SetPoint("TOP", proofStamp.line1, "BOTTOM", 0, -4)
+    proofStamp.line2:SetTextColor(0.75, 0.78, 0.82)
+  end
+  proofStamp.title:SetText("KENSHOKIN: KILL PROOF")
+  proofStamp.line1:SetText(string.format("%s killed %s in %s, %s", item.hunter, item.victim, item.zone, item.killedAt))
+  proofStamp.line2:SetText(item.reward)
+  proofStamp:Show()
+  local after = _G.C_Timer and _G.C_Timer.After
+  if type(after) == "function" then
+    after(0.1, function() pcall(_G.Screenshot) end)
+    after(1.5, function()
+      if proofStamp then proofStamp:Hide() end
+      proofBusy = false
+      ns.Util.Print("Kill proof saved in Screenshots folder.")
+      nextProofShot()
+    end)
+  else
+    pcall(_G.Screenshot)
+    proofStamp:Hide()
+    proofBusy = false
+  end
+end
+
+local function queueProofShot(hunter, victimName, reports)
+  local db = ns.DB.Get()
+  if not db or db.settings.proofShots == false or type(_G.Screenshot) ~= "function" then return end
+  if not ns.Util.SameCharacter(hunter, ns.Util.PlayerName()) then return end
+  if not proofDriver and _G.CreateFrame then
+    proofDriver = _G.CreateFrame("Frame")
+    proofDriver:RegisterEvent("PLAYER_REGEN_ENABLED")
+    proofDriver:SetScript("OnEvent", function() nextProofShot() end)
+  end
+  local parts = {}
+  for _, r in ipairs(reports or {}) do
+    local rw = ns.Theme and ns.Theme.Reward and ns.Theme.Reward(r) or "bounty"
+    parts[#parts + 1] = string.format("%s (%s by %s)", rw, r.origin or "kenshokin", r.poster or "?")
+  end
+  proofQueue[#proofQueue + 1] = {
+    hunter = hunter,
+    victim = victimName or "?",
+    zone = (_G.GetZoneText and _G.GetZoneText()) or "?",
+    killedAt = _G.date and _G.date("%Y-%m-%d %H:%M:%S") or "",
+    reward = #parts > 0 and ("Bounties: " .. table.concat(parts, ", ")) or "Bounty kill",
+  }
+  nextProofShot()
 end
 
 function P.OnPartyKill(attackerGUID, victimGUID)
@@ -112,15 +201,88 @@ function P.OnPartyKill(attackerGUID, victimGUID)
   local hunter = hunterFromAttacker(attackerGUID)
   local key = select(1, ns.Util.KeyFromGUID(victimGUID))
   if not key and UnitGUID and UnitGUID("target") == victimGUID then
-    key = ns.Util.NameKey(UnitName("target"))
+    key = ns.Util.NameKey(ns.Util.FullUnitName("target"))
   end
   if not hunter or not key then return false end
   local now = ns.Util.Now()
   P.recentKills = P.recentKills or {}
   if P.recentKills[key] and now - P.recentKills[key] < 10 then return false end
-  if not ns.Bounties.ForTarget(key) then return false end
+  local reports = ns.Bounties.ForTarget(key)
+  if not reports then return false end
   P.recentKills[key] = now
-  return ns.Bounties.Settle(key, hunter, false)
+  local db = ns.DB.Get()
+  if db then
+    db.confirmedKills = db.confirmedKills or {}
+    db.confirmedKills[key] = { at = now, hunter = hunter }
+  end
+  local settled = ns.Bounties.Settle(key, hunter, false)
+  local victimName = (reports[1] and reports[1].target) or key
+  queueProofShot(hunter, victimName, reports)
+  local bh = _G.BankaiHub
+  if type(bh) == "table" and type(bh.Data) == "table" and type(bh.Data.BountyFor) == "function" and type(bh.Data.Claim) == "function" then
+    local ok, bid = pcall(bh.Data.BountyFor, key, ns.Util.PlayerName())
+    if ok and bid then
+      local okClaim, line = pcall(bh.Data.Claim, bid, ns.Util.PlayerName())
+      if okClaim and line and type(bh.Net) == "table" and type(bh.Net.Hold) == "function" then
+        pcall(bh.Net.Hold, "B", line)
+      end
+    end
+  end
+  return settled
+end
+
+function P.HasConfirmedKill(targetKey)
+  local db = ns.DB.Get()
+  if not db or type(db.confirmedKills) ~= "table" then return false end
+  local entry = db.confirmedKills[targetKey]
+  if type(entry) ~= "table" then return false end
+  if entry.hunter and not ns.Util.SameCharacter(entry.hunter, ns.Util.PlayerName()) then return false end
+  return true
+end
+
+local function submitNativeClaim(report)
+  if type(report) ~= "table" then return false end
+  if report.origin == "bankaihub" then
+    local bh = _G.BankaiHub
+    if type(bh) == "table" and type(bh.Data) == "table" and type(bh.Data.BountyFor) == "function" and type(bh.Data.Claim) == "function" then
+      local ok, bid = pcall(bh.Data.BountyFor, report.targetKey, ns.Util.PlayerName())
+      if ok and bid then
+        local okClaim, line = pcall(bh.Data.Claim, bid, ns.Util.PlayerName())
+        if okClaim and line and type(bh.Net) == "table" and type(bh.Net.Hold) == "function" then
+          pcall(bh.Net.Hold, "B", line)
+          return true
+        end
+      end
+    end
+  end
+  return false
+end
+
+function P.RequestClaimMail(report)
+  if type(report) ~= "table" then return false, "Select a bounty first." end
+  if not P.HasConfirmedKill(report.targetKey) then
+    return false, "No confirmed kill recorded in combat log for " .. tostring(report.target) .. "."
+  end
+  local nativeSent = submitNativeClaim(report)
+  if not MailFrame or not MailFrame.IsShown or not MailFrame:IsShown() then
+    if nativeSent then
+      return true, "Native BankaiHub claim sent. Open a mailbox to also prepare the claim mail for " .. tostring(report.poster or "the bounty poster") .. "."
+    end
+    return false, "Open a mailbox first to prepare the claim mail for " .. tostring(report.poster or "the bounty poster") .. "."
+  end
+  local poster = ns.Util.SafeName(report.poster)
+  if not poster or poster == "Unknown" then
+    return false, "Bounty poster unknown; cannot prepare mail."
+  end
+  local body = string.format("Kenshokin confirmed kill in combat log for %s (bounty %s) by %s.", tostring(report.target), tostring(report.id), ns.Util.PlayerName())
+  if SendMailNameEditBox and SendMailSubjectEditBox then
+    SendMailNameEditBox:SetText(poster)
+    SendMailSubjectEditBox:SetText(ns.Mail.Subject(report.id))
+    if SendMailBodyEditBox then SendMailBodyEditBox:SetText(body) end
+    report.mailPrepared = true
+    return true, "Claim mail prepared in mailbox for " .. poster .. "."
+  end
+  return false, "Mailbox fields unavailable."
 end
 
 function P.Withdraw(reportID)

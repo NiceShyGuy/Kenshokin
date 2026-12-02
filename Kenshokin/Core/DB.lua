@@ -7,9 +7,9 @@ local SV_ACCOUNT = "KenshokinDB"
 local SV_CHAR = "KenshokinCharDB"
 local LEGACY_ACCOUNT = "KenshokinDB"
 local LEGACY_CHAR = "KenshokinCharDB"
-local SCHEMA = 3
+local SCHEMA = 6
 local TABLES = {
-  "bounties", "targets", "reports", "bans", "peers", "spySeen", "spyOurs",
+  "bounties", "targets", "reports", "bans", "peers", "confirmedKills", "enemySightings",
   "sightings", "claims", "mailQueue", "knownGuilds", "stats", "assemblies",
 }
 
@@ -39,13 +39,13 @@ local function defaults(settings)
     unverified = "grey", popup = true, spyBridge = true, sync = true, sort = "beri",
     guildSync = false, guildDiscovery = false, groupSync = true, sound = true, flash = true,
     heatMap = true, mapWindow = "30d", bankaiChannel = true, bankaiLanes = true,
-    shareSightings = true, privacyCoords = false, sawIntro = false,
+    shareSightings = true, privacyCoords = false, sawIntro = false, nearby = true, proofShots = true, disableWantedNearby = true,
   }
   for key, value in pairs(values) do
     if settings[key] == nil then settings[key] = value end
   end
   settings.sync = true
-  if settings.unverified ~= "show" and settings.unverified ~= "grey" and settings.unverified ~= "hide" then
+  if settings.unverified ~= "show" and settings.unverified ~= "grey" then
     settings.unverified = "grey"
   end
   if settings.mapWindow ~= "all" and settings.mapWindow ~= "30d" and settings.mapWindow ~= "7d" and settings.mapWindow ~= "session" then
@@ -82,14 +82,42 @@ function D.Init()
   end
   local hadData = db.schema ~= nil or next(db.reports or {}) ~= nil or next(db.bounties or {}) ~= nil
   for _, key in ipairs(TABLES) do tableOrEmpty(db, key) end
+  local prevSchema = tonumber(db.schema) or 0
   local beri = tableOrEmpty(db, "beri")
   tableOrEmpty(beri, "events")
   tableOrEmpty(beri, "ledger")
   tableOrEmpty(beri, "remote")
+  if prevSchema < 4 then
+    beri.ledger = {}
+    beri.remote = {}
+  end
+  if prevSchema < 6 then
+    for id, report in pairs(db.reports) do
+      if type(report) == "table" and report.state == "claimed" then
+        local hasKill = type(db.confirmedKills) == "table" and type(db.confirmedKills[report.targetKey]) == "table"
+        if not hasKill then
+          report.state = "open"
+          report.hunter = nil
+          report.hunterKey = nil
+          report.claimedAt = nil
+          report.claimedBy = nil
+          report.mailPrepared = nil
+        end
+      end
+    end
+    for _, ev in pairs(beri.events) do
+      if type(ev) == "table" and ev.claimed == true then
+        local hasKill = type(db.confirmedKills) == "table" and type(db.confirmedKills[ev.targetKey]) == "table"
+        if not hasKill then
+          ev.claimed = false
+          ev.claimedAt = nil
+          ev.claimedBy = nil
+        end
+      end
+    end
+  end
   local settings = tableOrEmpty(db, "settings")
   defaults(settings)
-  tableOrEmpty(charDB, "spy")
-  tableOrEmpty(charDB, "spyBaseline")
   if scrubReports(db.reports) > 0 then recovered = true end
   db.bounties = db.reports
   db.schema = SCHEMA
