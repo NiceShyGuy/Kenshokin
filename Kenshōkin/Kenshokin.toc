@@ -3,7 +3,8 @@
 ## Notes: Unified world-PvP bounty board for WoW Forever
 ## Category: PvP
 ## X-Category: PvP
-## Author: Kenshōkin contributors
+## IconTexture: Interface/AddOns/Kenshōkin/Icon
+## Author: NiceShyGuy
 ## Version: 0.1.0
 ## SavedVariables: KenshōkinDB, KenshokinDB
 ## SavedVariablesPerCharacter: KenshōkinCharDB, KenshokinCharDB
