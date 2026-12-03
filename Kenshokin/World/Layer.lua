@@ -1,6 +1,6 @@
 local _, ns = ...
 
-ns.Layer = {}
+ns.Layer = { known = {}, hostedGuests = {} }
 local L = ns.Layer
 local votes, canonical, seen = {}, {}, {}
 
@@ -135,6 +135,220 @@ function L.Observe(unit)
   return nil, nil
 end
 
+local function validLayerID(id)
+  if type(id) ~= "string" and type(id) ~= "number" then return nil end
+  local s = tostring(id):gsub("^%s+", ""):gsub("%s+$", "")
+  if s == "" or s == "-" or isPlaceholder(s) then return nil end
+  s = s:gsub("^Layer%s+", "")
+  if s == "" or isPlaceholder(s) then return nil end
+  return s
+end
+
+function L.NoteLayer(id, zone, source, sender, ts)
+  local clean = validLayerID(id)
+  if not clean then return nil end
+  local now = ns.Util and ns.Util.Now and ns.Util.Now() or time()
+  local t = tonumber(ts) or now
+  if now - t > L.LAYER_TTL then return nil end
+  local z = (type(zone) == "string" and zone ~= "" and zone ~= "-") and zone or zoneText() or "Unknown"
+  local k = z .. "|" .. tostring(L.Key(clean))
+  local entry = L.known[k]
+  if not entry or t >= (entry.last or 0) then
+    local peers = entry and entry.peers or {}
+    entry = { id = clean, key = L.Key(clean), zone = z, last = t, source = source or "local", peers = peers }
+    L.known[k] = entry
+  end
+  if sender and ns.Util and ns.Util.NameKey then
+    local sk = ns.Util.NameKey(sender)
+    if sk then entry.peers[sk] = now end
+  end
+  return entry
+end
+
+function L.ImportLayerSwap()
+  local db = _G.LayerSwapDB
+  if type(db) ~= "table" or type(db.layers) ~= "table" then return end
+  local now = ns.Util and ns.Util.Now and ns.Util.Now() or time()
+  for id, info in pairs(db.layers) do
+    if type(info) == "table" and tonumber(info.last) and now - info.last <= L.LAYER_TTL then
+      L.NoteLayer(id, info.zone, "layerswap", nil, info.last)
+    end
+  end
+end
+
+function L.CurrentID()
+  local z = zoneText()
+  if type(_G.LayerSwapDB) == "table" and type(_G.LayerSwapDB.own) == "table" and _G.LayerSwapDB.own.id then
+    local own = _G.LayerSwapDB.own
+    if not z or not own.zone or own.zone == z then
+      local id = validLayerID(own.id)
+      if id then
+        L.NoteLayer(id, z or own.zone, "layerswap")
+        return id, z or own.zone, "layerswap"
+      end
+    end
+  end
+  local detail = labelFrom(_G.LayerSwapPanel, "detail")
+  if detail then
+    local id, dz = detail:match("^(.-)%s+%-%s+(.+)$")
+    local clean = validLayerID(id or detail)
+    if clean then
+      L.NoteLayer(clean, dz or z, "layerswap")
+      return clean, dz or z, "layerswap"
+    end
+  end
+  local mini = labelFrom(_G.LayerSwapMini, "text")
+  if mini then
+    local id = mini:match("^Layer%s+(%S+)")
+    local clean = validLayerID(id)
+    if clean then
+      L.NoteLayer(clean, z, "layerswap")
+      return clean, z, "layerswap"
+    end
+  end
+  for _, id in pairs(canonical) do
+    local clean = validLayerID(id)
+    if clean then
+      L.NoteLayer(clean, z, "shared")
+      return clean, z, "shared"
+    end
+  end
+  return nil, z, nil
+end
+
+function L.KnownLayers(zoneFilter)
+  L.ImportLayerSwap()
+  local curID, curZone = L.CurrentID()
+  local now = ns.Util and ns.Util.Now and ns.Util.Now() or time()
+  local out = {}
+  for k, entry in pairs(L.known) do
+    if type(entry) ~= "table" or now - (entry.last or 0) > L.LAYER_TTL then
+      L.known[k] = nil
+    else
+      for pk, pt in pairs(entry.peers or {}) do
+        if now - pt > L.LAYER_TTL then entry.peers[pk] = nil end
+      end
+      if not zoneFilter or entry.zone == zoneFilter then
+        local peerCount = 0
+        for _ in pairs(entry.peers or {}) do peerCount = peerCount + 1 end
+        local isCurrent = curID ~= nil and L.Same(curID, entry.id) and (not curZone or not entry.zone or entry.zone == curZone)
+        out[#out + 1] = {
+          id = entry.id,
+          key = entry.key,
+          zone = entry.zone,
+          last = entry.last,
+          source = entry.source,
+          peerCount = peerCount,
+          isCurrent = isCurrent,
+        }
+      end
+    end
+  end
+  table.sort(out, function(a, b)
+    if a.isCurrent ~= b.isCurrent then return a.isCurrent end
+    local az = (a.zone == curZone) and 1 or 0
+    local bz = (b.zone == curZone) and 1 or 0
+    if az ~= bz then return az > bz end
+    if a.last ~= b.last then return a.last > b.last end
+    return tostring(a.id) < tostring(b.id)
+  end)
+  return out
+end
+
+local lastBroadcastID, lastBroadcastZone, lastBroadcastAt = nil, nil, 0
+
+function L.BroadcastCurrent(force)
+  if not ns.Transport or not ns.Transport.Send then return false end
+  local id, z = L.CurrentID()
+  if not id then return false end
+  local now = GetTime and GetTime() or 0
+  if not force and id == lastBroadcastID and z == lastBroadcastZone and now - lastBroadcastAt < 120 then
+    return false
+  end
+  lastBroadcastID, lastBroadcastZone, lastBroadcastAt = id, z, now
+  local mapID = C_Map and C_Map.GetBestMapForUnit and select(2, pcall(C_Map.GetBestMapForUnit, "player")) or 0
+  ns.Transport.Send("LAYER", { id, tonumber(mapID) or 0, z or "-", ns.Util.Now() })
+  return true
+end
+
+local function leaveGroup()
+  local leave = (C_PartyInfo and C_PartyInfo.LeaveParty) or LeaveParty
+  if type(leave) == "function" then pcall(leave) end
+end
+
+local function completePendingSwap()
+  local p = L.pendingSwap
+  if not p then return end
+  L.pendingSwap = nil
+  if ns.Transport and ns.Transport.Send then
+    ns.Transport.Send("SWAP_DONE", { p.host or "-", ns.Util.PlayerName(), ns.Util.Now() })
+    if ns.Transport.Flush then ns.Transport.Flush() end
+  end
+  if IsInGroup and IsInGroup() then leaveGroup() end
+  if ns.Util and ns.Util.Print then
+    ns.Util.Print("Layer swap complete (" .. tostring(p.targetLayer) .. ").")
+  end
+end
+
+function L.RequestSwap(targetLayerID, targetZone)
+  local clean = validLayerID(targetLayerID)
+  if not clean then return false, "Invalid layer." end
+  local curID, curZone = L.CurrentID()
+  if curID and L.Same(curID, clean) and (not targetZone or not curZone or targetZone == curZone) then
+    return false, "Already on that layer."
+  end
+  if IsInGroup and IsInGroup() and not L.pendingSwap then
+    return false, "Leave your current group before requesting a layer swap."
+  end
+  if not ns.Transport or not ns.Transport.Send then return false, "Transport unavailable." end
+  local z = (type(targetZone) == "string" and targetZone ~= "") and targetZone or curZone or "-"
+  L.pendingSwap = {
+    targetLayer = clean,
+    targetKey = L.Key(clean),
+    zone = z,
+    requestedAt = GetTime and GetTime() or 0,
+  }
+  ns.Transport.Send("SWAP_REQ", { ns.Util.PlayerName(), clean, z, ns.Util.Now() })
+  if ns.Transport.Flush then ns.Transport.Flush() end
+  if ns.Util and ns.Util.Print then
+    ns.Util.Print("Requested layer swap to " .. clean .. (z ~= "-" and (" (" .. z .. ")") or "") .. " from Kenshokin peers.")
+  end
+  return true
+end
+
+function L.GetTrackedTarget()
+  local db = ns.DB and ns.DB.Get and ns.DB.Get()
+  return db and db.trackedTargetKey or nil
+end
+
+function L.CheckTrackedTarget(key)
+  local tracked = L.GetTrackedTarget()
+  if not tracked or (key and key ~= tracked) then return false end
+  local target = ns.Targets and ns.Targets.Get and ns.Targets.Get(tracked)
+  local s = target and target.lastSighting
+  if type(s) ~= "table" or not s.layer then return false end
+  local curID, curZone = L.CurrentID()
+  if curID and L.Same(curID, s.layer) then return false end
+  if curZone and s.zoneName and s.zoneName ~= "" and curZone ~= s.zoneName then return false end
+  local now = GetTime and GetTime() or 0
+  if L.lastAutoSwapAt and now - L.lastAutoSwapAt < 15 then return false end
+  L.lastAutoSwapAt = now
+  return L.RequestSwap(s.layer, s.zoneName)
+end
+
+function L.SetTrackedTarget(targetKey)
+  local db = ns.DB and ns.DB.Get and ns.DB.Get()
+  if not db then return nil end
+  local key = targetKey and (ns.Util.NameKey(targetKey) or targetKey) or nil
+  if key and db.trackedTargetKey == key then
+    db.trackedTargetKey = nil
+    return nil
+  end
+  db.trackedTargetKey = key
+  if key then L.CheckTrackedTarget(key) end
+  return db.trackedTargetKey
+end
+
 function L.Init()
   L.startedAt = GetTime()
   if L.frame then return end
@@ -143,10 +357,13 @@ function L.Init()
   L.frame:RegisterEvent("PLAYER_TARGET_CHANGED")
   L.frame:RegisterEvent("UPDATE_MOUSEOVER_UNIT")
   L.frame:RegisterEvent("NAME_PLATE_UNIT_ADDED")
+  L.frame:RegisterEvent("PARTY_INVITE_REQUEST")
+  L.frame:RegisterEvent("GROUP_ROSTER_UPDATE")
   if L.frame.RegisterEvent then pcall(L.frame.RegisterEvent, L.frame, "SHARD_TRANSFER") end
-  L.frame:SetScript("OnEvent", function(_, event, unit)
+  L.frame:SetScript("OnEvent", function(_, event, arg1)
     if event == "SHARD_TRANSFER" then
       L.MarkTransfer()
+      if L.pendingSwap and L.pendingSwap.joinedAt then completePendingSwap() end
     elseif event == "PLAYER_ENTERING_WORLD" then
       seen = {}
       L.Observe("target")
@@ -160,12 +377,99 @@ function L.Init()
           end
         end
       end
+      L.BroadcastCurrent(true)
     elseif event == "PLAYER_TARGET_CHANGED" then
       L.Observe("target")
+      L.BroadcastCurrent()
     elseif event == "UPDATE_MOUSEOVER_UNIT" then
       L.Observe("mouseover")
-    elseif event == "NAME_PLATE_UNIT_ADDED" and unit then
-      L.Observe(unit)
+    elseif event == "NAME_PLATE_UNIT_ADDED" and arg1 then
+      L.Observe(arg1)
+    elseif event == "PARTY_INVITE_REQUEST" and arg1 then
+      local p = L.pendingSwap
+      if p and (GetTime() - p.requestedAt) <= 30 then
+        p.host = arg1
+        p.joinedAt = GetTime()
+        if type(AcceptGroup) == "function" then pcall(AcceptGroup) end
+        if type(StaticPopup_Hide) == "function" then pcall(StaticPopup_Hide, "PARTY_INVITE") end
+      end
+    elseif event == "GROUP_ROSTER_UPDATE" then
+      local p = L.pendingSwap
+      if p and p.joinedAt and IsInGroup and IsInGroup() then
+        local curID = L.CurrentID()
+        if (curID and L.Same(curID, p.targetLayer)) or (GetTime() - p.joinedAt >= 4) then
+          completePendingSwap()
+        end
+      end
     end
   end)
+  local tick = 0
+  L.frame:SetScript("OnUpdate", function(_, elapsed)
+    tick = tick + elapsed
+    if tick < 1 then return end
+    tick = 0
+    local now = GetTime()
+    local p = L.pendingSwap
+    if p then
+      if p.joinedAt and IsInGroup and IsInGroup() then
+        local curID = L.CurrentID()
+        if (curID and L.Same(curID, p.targetLayer)) or (now - p.joinedAt >= 4) then
+          completePendingSwap()
+        end
+      elseif not p.joinedAt and now - p.requestedAt > 30 then
+        L.pendingSwap = nil
+      end
+    end
+    for gk, guest in pairs(L.hostedGuests) do
+      if now - (guest.invitedAt or 0) > 10 then
+        if IsInGroup and IsInGroup() and UnitIsGroupLeader and UnitIsGroupLeader("player") then
+          local uninvite = (C_PartyInfo and C_PartyInfo.UninviteUnit) or UninviteUnit
+          if type(uninvite) == "function" then pcall(uninvite, guest.name) end
+        end
+        L.hostedGuests[gk] = nil
+      end
+    end
+  end)
+  if ns.Events and ns.Events.On then
+    ns.Events.On("LAYER_REPORT", function(fields, sender)
+      if type(fields) == "table" and fields[1] then
+        L.NoteLayer(fields[1], fields[3], "peer", sender, tonumber(fields[4]))
+      end
+    end)
+    ns.Events.On("SWAP_REQ", function(fields, sender)
+      if type(fields) ~= "table" or not fields[1] or not fields[2] then return end
+      local requester, reqLayer, reqZone, ts = fields[1], fields[2], fields[3], tonumber(fields[4]) or 0
+      if ns.Util.SameCharacter(requester, ns.Util.PlayerName()) then return end
+      if math.abs(ns.Util.Now() - ts) > 30 then return end
+      if InCombatLockdown and InCombatLockdown() then return end
+      if IsInInstance and IsInInstance() then return end
+      if IsInGroup and IsInGroup() and not (UnitIsGroupLeader and UnitIsGroupLeader("player")) then return end
+      local curID, curZone = L.CurrentID()
+      if not curID or not L.Same(curID, reqLayer) then return end
+      if reqZone and reqZone ~= "-" and curZone and reqZone ~= curZone then return end
+      local rk = ns.Util.NameKey(requester) or requester
+      local prev = L.hostedGuests[rk]
+      local now = GetTime()
+      if prev and now - (prev.invitedAt or 0) < 15 then return end
+      L.hostedGuests[rk] = { name = requester, invitedAt = now, layer = curID }
+      local invite = (C_PartyInfo and C_PartyInfo.InviteUnit) or InviteUnit
+      if type(invite) == "function" then pcall(invite, requester) end
+    end)
+    ns.Events.On("SWAP_DONE", function(fields)
+      if type(fields) ~= "table" or not fields[2] then return end
+      local host, requester = fields[1], fields[2]
+      local rk = ns.Util.NameKey(requester) or requester
+      if not L.hostedGuests[rk] and not (host ~= "-" and ns.Util.SameCharacter(host, ns.Util.PlayerName())) then return end
+      L.hostedGuests[rk] = nil
+      if IsInGroup and IsInGroup() and UnitIsGroupLeader and UnitIsGroupLeader("player") then
+        local uninvite = (C_PartyInfo and C_PartyInfo.UninviteUnit) or UninviteUnit
+        if type(uninvite) == "function" then pcall(uninvite, requester) end
+      end
+    end)
+    ns.Events.On("BOUNTY_SPOTTED", function(target)
+      if type(target) == "table" and target.key then
+        L.CheckTrackedTarget(target.key)
+      end
+    end)
+  end
 end

@@ -29,11 +29,15 @@ Kenshokin works on its own. `WantedDeadOrDead`, `BankaiHub`, `HeadHunter`, `Laye
 
 | Tab | What it is for |
 |---|---|
-| Board | Search, sort, inspect last-seen zone, jump to **Map**, prepare claim mail (at an open mailbox, requires confirmed kill on current character), close out claimed rewards, and copy Discord text |
+| Board | Search, sort, inspect all unique posters and last-seen zone/layer, right-click to track a target across layers, jump to **Map**, prepare claim mail (at an open mailbox, requires confirmed kill on current character), close out claimed rewards, and copy Discord text |
 | Leaders | Beri earned for Day, Week, Month, or All time, with peer sync and Discord export |
 | Blacklist | Posters blocked for verified rewards left unpaid |
+| Post | Create a new bounty with optional gold, silver, and copper reward |
 | Settings | Alerts, kill-proof screenshots, world-map heat, peer sync, Dump / Client check copy box, and Purge leaderboard |
-| Post | Create a new bounty with optional gold reward |
+
+Click the current layer/zone label in the window header to view known layers and request a group invite from Kenshokin peers (who auto-invite and remove you after swapping). Right-click any Board listing to track a single target across layers (`[TRACKED]`). External addons can also post bounties with full target, sighting, and layer data via `KenshokinAPI.PostBounty` or `"KENSHOKIN"` `EXT_POST` addon messages.
+
+On the World Map and OpenMap, each target's latest sighting renders as a class-colored pin (overlapping pins at the same location fan out automatically). Selecting a bounty or clicking **Map** highlights its pin with a gold and black contrast border, and left-clicking any map pin opens Kenshokin, switches to **Board**, selects that target, and scrolls to its listing.
 
 ## Nearby tracker
 

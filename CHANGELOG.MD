@@ -2,6 +2,15 @@
 
 ## 0.1.0
 
+- Rendered one heat map pin per target (`Heat.Aggregates` keyed by `targetKey`) with automatic pixel-space fan-out (`Pins.Spread`) so overlapping targets at the same zone/coords remain visible and independently clickable.
+- Highlighted the selected bounty's heat map pin with a gold ring and inner/outer black contrast borders, and made left-clicking any heat map pin open Kenshokin on **Board**, select the matching target, and scroll the list to it.
+- Added hover tooltips to all **Settings** checkboxes and buttons explaining each option and action.
+- Fixed `WantedAdapter` `BOUNTY_CHANGED` syncing (`report.target`), added `BankaiHub` bounty sharing over `KenshokinNet` (`EXT_POST`) so other `Kenshokin` users report sightings for `BankaiHub` targets, and added live `1*L:` (`SPOTTED`) decoding in `HeadHunterAdapter`.
+- Reordered main window tabs to `Board`, `Leaders`, `Blacklist`, `Post`, `Settings` and split **Post** reward input into separate Gold, Silver, and Copper fields.
+- Displayed all unique posters and last-seen `layer` in the Bounty Board selection detail bar (updated live on sightings) and heat map pin tooltips (omitted from Board rows).
+- Added per-zone known-layer registry (`LayerSwapDB.layers` and `LAYER` peer reports), clickable header layer/zone picker with `SWAP_REQ`/`SWAP_DONE` auto-invite and auto-remove over `KenshokinNet`, and right-click `[TRACKED]` cross-layer target tracking on Board rows.
+- Added single-shot `EXT_POST` (`"A"`) data-channel protocol (`"KENSHOKIN"` addon prefix and `KenshokinNet` `#KK `) plus `_G.KenshokinAPI.PostBounty` for external addons to post bounties with full target, sighting, and layer data.
+- Fixed companion sighting pushes to send only supported fields/prefixes (`WantedDeadOrDead` `QueueSighting` with race `r`, `HeadHunter` prefix `"HeadHunter"`, `BankaiHub` prefix `"BANKAIHUB"` `E~` over `GUILD`).
 - Added **Set 3rd-party settings** button in **Settings** to apply recommended `WantedDeadOrDead` and `HeadHunter` settings (syncing checkboxes immediately), plus **Hide WantedDeadOrDead nearby window** toggle (`disableWantedNearby`, enabled by default).
 - Updated **Nearby** window rows to use class-colored backgrounds and show Blizzard difficulty-colored levels before the enemy's full name (`(<level>) <FullName>`).
 - Upgraded heat map pins to compact `10x10` class-colored markers that rescale cleanly on zoom, draw above map/dungeon icons in both `WorldMapFrame` and `OpenMap` (including `SetMapID`/`ArtTopLevel` zoom transitions), and support `ShortestPathForever` Shift-click journey planning.
@@ -9,13 +18,11 @@
 - Added automatic stamped `KENSHOKIN: KILL PROOF` screenshot capture on confirmed bounty kills (`Take a proof screenshot when I kill a bounty target` in Settings).
 - Normalized `WantedDeadOrDead` `0..100` coordinates, imported full `Wanted.db.players`/hotspot/bounty-hook metadata, forwarded `Player-...` GUIDs across 13-field `SIGHTING` packets, and called `TrackTarget` (`NoteName`, `NoteGuild`, `SetKoS`) for known bounty targets.
 - Polished Bounty Board UI: full-width rows, class-colored selection highlight, ProperCase source in the detail bar, `Map` button centering on `OpenMap` and `WorldMapFrame`, and native `BankaiHub` claim submission with mailbox fallback.
-
 - Added last-seen zone, coordinates, and age to Bounty Board posts, plus a **Map** button that opens World Map / OpenMap to the target's last-seen zone and refreshes heat map pins.
 - Imported historical and live sightings for active bounty targets from `HeadHunter` (`reports` and `hotspots`) and `WantedDeadOrDead` (`SightingIterator` and `GetPlayer`).
 - Forwarded Kenshokin sightings to `HeadHunter` (`HH1` `L:` over `HeadHunterSync` / `GUILD`) and `WantedDeadOrDead` (`Wanted.Sync:QueueSighting`), and auto-refreshed the Bounty Board and heat maps on `BOUNTY_SPOTTED` regardless of sender blacklist status.
 - Greyed out Board action buttons (`Claim`, `Reward Claimed`, `Copy for Discord`, `Map`) when no post is selected, and required a confirmed kill on the current character for `Claim` / `Reward Claimed`.
 - Bumped SavedVariables schema to `6` to reset pre-kill `claimed` flags across `reports` and `beri.events`, removed the `~` prefix on passive gold rewards, and read `LayerSwapPanel.detail` for `Layer <id> - <Zone>`.
-
 - Imported `WantedDeadOrDead` bounties now resolve the actual poster name (`record.origin`) so claim mail and auto-payout matching work.
 - Added passive gold bounty import adapter for `HeadHunter` (`HeadHunterSync` / `HeadHunterSync2` `HH1:` channel + `HeadHunter` prefix; no guild required).
 - Updated `World/Layer.lua` to ignore `LayerSwap` placeholders, observe creature GUIDs directly, and display `Layer <id> - <Zone>`.

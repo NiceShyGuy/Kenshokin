@@ -72,8 +72,13 @@ subtitle:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -1)
 subtitle:SetText("WORLD PVP BOUNTY BOARD")
 subtitle:SetTextColor(C.muted[1], C.muted[2], C.muted[3])
 
-local headerMeta = header:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-headerMeta:SetPoint("RIGHT", -56, 0)
+local layerBtn = CreateFrame("Button", nil, header)
+layerBtn:SetSize(280, 24)
+layerBtn:SetPoint("RIGHT", -56, 0)
+
+local headerMeta = layerBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+headerMeta:SetPoint("RIGHT", 0, 0)
+headerMeta:SetJustifyH("RIGHT")
 headerMeta:SetTextColor(C.muted[1], C.muted[2], C.muted[3])
 
 local function makeBtn(parent, label, w, h, fn, accent)
@@ -131,8 +136,8 @@ local function makeInput(parent, w, h)
   return box, eb
 end
 
--- Tabs (5 tabs: Board, Leaders, Blacklist, Settings, Post)
-local tabDefs = { "Board", "Leaders", "Blacklist", "Settings", "Post" }
+-- Tabs (5 tabs: Board, Leaders, Blacklist, Post, Settings)
+local tabDefs = { "Board", "Leaders", "Blacklist", "Post", "Settings" }
 local tabButtons, pages, activeTab = {}, {}, 1
 
 local nav = CreateFrame("Frame", nil, frame, "BackdropTemplate")
@@ -180,6 +185,7 @@ local function makeList(parent, topOffset, bottomOffset)
     if w and w > 0 then c:SetWidth(w) end
   end)
   c.rows = {}
+  c.scrollFrame = sf
   return c, wrap
 end
 
@@ -202,6 +208,7 @@ local function paintRows(content, rows, onClick)
       r.left:SetPoint("LEFT", 14, 0)
       r.left:SetPoint("RIGHT", r.right, "LEFT", -12, 0)
       r.left:SetJustifyH("LEFT")
+      r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
       content.rows[i] = r
     end
     local selBg, selBorder, markColor = C.rowSel, C.gold, C.gold
@@ -226,7 +233,7 @@ local function paintRows(content, rows, onClick)
 end
 
 -- TAB 1: Board
-local selectedReport, sortBy = nil, "beri"
+local selectedReport, selectedEntry, sortBy = nil, nil, "beri"
 local boardSearchBox, boardSearch = makeInput(pages[1], 240, 28)
 boardSearchBox:SetPoint("TOPLEFT", 0, 0)
 boardSearch:SetScript("OnTextChanged", function() M.RefreshBounties() end)
@@ -238,7 +245,7 @@ local sortBtn = makeBtn(pages[1], "Sort: Beri", 110, 28, function(self)
 end)
 sortBtn:SetPoint("LEFT", boardSearchBox, "RIGHT", 8, 0)
 
-local quickPostBtn = makeBtn(pages[1], "+ Post Bounty", 120, 28, function() M.ShowTab(5) end, true)
+local quickPostBtn = makeBtn(pages[1], "+ Post Bounty", 120, 28, function() M.ShowTab(4) end, true)
 quickPostBtn:SetPoint("TOPRIGHT", 0, 0)
 
 local boardList = makeList(pages[1], -36, 92)
@@ -325,6 +332,7 @@ discordBtn:SetPoint("LEFT", closeClaimBtn, "RIGHT", 8, 0)
 
 local mapBtn = makeBtn(detailCard, "Map", 90, 26, function()
   if not selectedReport then return end
+  if ns.Pins then ns.Pins.selectedTargetKey = selectedReport.targetKey end
   local mapID, x, y = lastSightingLocation(selectedReport.targetKey)
   if mapID then openMapTo(mapID, x, y) end
 end)
@@ -392,8 +400,8 @@ end, true)
 banBtn:SetPoint("LEFT", banReasonBox, "RIGHT", 8, 0)
 local banList = makeList(pages[3], -36, 0)
 
--- TAB 4: Settings + Copy Panel
-local settingsCard = CreateFrame("Frame", nil, pages[4], "BackdropTemplate")
+-- TAB 5: Settings + Copy Panel
+local settingsCard = CreateFrame("Frame", nil, pages[5], "BackdropTemplate")
 settingsCard:SetPoint("TOPLEFT", 0, 0)
 settingsCard:SetPoint("TOPRIGHT", 0, 0)
 settingsCard:SetHeight(248)
@@ -408,7 +416,21 @@ local function syncSettingCBs()
   end
 end
 
-local function addToggle(label, key, x, y)
+local function attachTip(widget, title, desc)
+  if not widget or not desc then return end
+  widget:SetScript("OnEnter", function(self)
+    if not _G.GameTooltip then return end
+    _G.GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    _G.GameTooltip:SetText(title or "", 1, 0.82, 0.2)
+    _G.GameTooltip:AddLine(desc, 1, 1, 1, true)
+    _G.GameTooltip:Show()
+  end)
+  widget:SetScript("OnLeave", function()
+    if _G.GameTooltip then _G.GameTooltip:Hide() end
+  end)
+end
+
+local function addToggle(label, key, x, y, tip)
   local cb = CreateFrame("CheckButton", nil, settingsCard, "UICheckButtonTemplate")
   cb:SetPoint("TOPLEFT", x, y)
   cb.text = cb:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
@@ -416,16 +438,17 @@ local function addToggle(label, key, x, y)
   cb.text:SetText(label)
   cb:SetScript("OnShow", function(self) self:SetChecked(ns.SettingsUI and ns.SettingsUI.Get(key) == true) end)
   cb:SetScript("OnClick", function(self) if ns.SettingsUI then ns.SettingsUI.Set(key, self:GetChecked() == true) end end)
+  attachTip(cb, label, tip)
   settingCBs[key] = cb
   return cb
 end
 
-addToggle("Popup alerts", "popup", 14, -14)
-addToggle("Popup flash", "popupFlash", 14, -46)
-addToggle("Subtle sound", "sound", 14, -78)
-addToggle("Take a proof screenshot when I kill a bounty target", "proofShots", 14, -110)
-addToggle("World-map heat", "heatMap", 420, -14)
-addToggle("Peer sync", "sync", 420, -46)
+addToggle("Popup alerts", "popup", 14, -14, "Show an on-screen banner when a bounty target is spotted nearby or targets you.")
+addToggle("Popup flash", "popupFlash", 14, -46, "Briefly flash the screen edge when a bounty alert triggers.")
+addToggle("Subtle sound", "sound", 14, -78, "Play a quiet alert sound when a bounty target is spotted or targets you.")
+addToggle("Take a proof screenshot when I kill a bounty target", "proofShots", 14, -110, "Automatically stamp a KENSHOKIN: KILL PROOF banner and take a screenshot on confirmed bounty kills.")
+addToggle("World-map heat", "heatMap", 420, -14, "Draw class-colored sighting pins on the World Map and OpenMap for recent target sightings.")
+addToggle("Peer sync", "sync", 420, -46, "Share bounties, sightings, layers, and leaderboard totals with other Kenshokin users over KenshokinNet.")
 
 local nearbyCB = CreateFrame("CheckButton", nil, settingsCard, "UICheckButtonTemplate")
 nearbyCB:SetPoint("TOPLEFT", 420, -78)
@@ -438,18 +461,21 @@ nearbyCB:SetScript("OnClick", function(self)
   if ns.SettingsUI then ns.SettingsUI.Set("nearby", on) end
   if ns.Nearby and ns.Nearby.SetEnabled then ns.Nearby.SetEnabled(on) end
 end)
+attachTip(nearbyCB, "Nearby enemy frame", "Show the floating nearby enemy player tracker with class colors, levels, skull markers, and target warnings.")
 
-addToggle("Hide WantedDeadOrDead nearby window", "disableWantedNearby", 420, -110)
+addToggle("Hide WantedDeadOrDead nearby window", "disableWantedNearby", 420, -110, "Keep the WantedDeadOrDead nearby window hidden so it does not overlap Kenshokin's Nearby frame.")
 
 local dumpBtn = makeBtn(settingsCard, "Dump", 110, 28, function()
   if ns.Commands and ns.Commands.DumpText then M.ShowCopy(ns.Commands.DumpText()) end
 end)
 dumpBtn:SetPoint("TOPLEFT", 16, -152)
+attachTip(dumpBtn, "Dump", "Print current Kenshokin state, bounties, sightings, and peer sync diagnostics into the copy box below.")
 
 local checkBtn = makeBtn(settingsCard, "Client check", 120, 28, function()
   if ns.Commands and ns.Commands.Phase0Text then M.ShowCopy(ns.Commands.Phase0Text()) end
 end)
 checkBtn:SetPoint("LEFT", dumpBtn, "RIGHT", 8, 0)
+attachTip(checkBtn, "Client check", "Inspect WoW Forever client APIs, loaded companion addons, and active channels in the copy box below.")
 
 local purgeLbBtn = makeBtn(settingsCard, "Purge leaderboard", 150, 28, function()
   StaticPopupDialogs.KENSHOKIN_PURGE = {
@@ -472,6 +498,13 @@ local purgeLbBtn = makeBtn(settingsCard, "Purge leaderboard", 150, 28, function(
   end
 end)
 purgeLbBtn:SetPoint("LEFT", checkBtn, "RIGHT", 8, 0)
+attachTip(purgeLbBtn, "Purge leaderboard", "Clear saved Beri leaderboard history on this account and query online peers to restore shared totals.")
+
+local settingsStatus = settingsCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+settingsStatus:SetPoint("TOPLEFT", 16, -196)
+settingsStatus:SetPoint("TOPRIGHT", -16, -196)
+settingsStatus:SetJustifyH("LEFT")
+settingsStatus:SetTextColor(C.muted[1], C.muted[2], C.muted[3])
 
 local recSettingsBtn = makeBtn(settingsCard, "Set 3rd-party settings", 210, 28, function()
   if not ns.SettingsUI or not ns.SettingsUI.ApplyRecommendedAddonSettings then return end
@@ -495,13 +528,7 @@ recSettingsBtn:SetScript("OnLeave", function()
   if _G.GameTooltip then _G.GameTooltip:Hide() end
 end)
 
-local settingsStatus = settingsCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-settingsStatus:SetPoint("TOPLEFT", 16, -196)
-settingsStatus:SetPoint("TOPRIGHT", -16, -196)
-settingsStatus:SetJustifyH("LEFT")
-settingsStatus:SetTextColor(C.muted[1], C.muted[2], C.muted[3])
-
-local copyPanel = CreateFrame("Frame", nil, pages[4], "BackdropTemplate")
+local copyPanel = CreateFrame("Frame", nil, pages[5], "BackdropTemplate")
 copyPanel:SetPoint("TOPLEFT", settingsCard, "BOTTOMLEFT", 0, -10)
 copyPanel:SetPoint("BOTTOMRIGHT", 0, 0)
 skin(copyPanel, { 0.03, 0.035, 0.05, 0.98 }, C.goldDim)
@@ -520,14 +547,14 @@ copyBox:SetPoint("BOTTOMRIGHT", -12, 12)
 copyBox:SetScript("OnEscapePressed", copyBox.ClearFocus)
 
 function M.ShowCopy(text)
-  M.ShowTab(4)
+  M.ShowTab(5)
   copyBox:SetText(text or "")
   copyBox:SetFocus()
   copyBox:HighlightText()
 end
 
--- TAB 5: Post
-local postCard = CreateFrame("Frame", nil, pages[5], "BackdropTemplate")
+-- TAB 4: Post
+local postCard = CreateFrame("Frame", nil, pages[4], "BackdropTemplate")
 postCard:SetPoint("TOPLEFT", 0, 0)
 postCard:SetPoint("TOPRIGHT", 0, 0)
 postCard:SetHeight(240)
@@ -544,9 +571,33 @@ postLabel("Target Character", -18)
 local postNameBox, postName = makeInput(postCard, 260, 28)
 postNameBox:SetPoint("TOPLEFT", 18, -38)
 
-postLabel("Reward (Gold)", -78)
-local postGoldBox, postGold = makeInput(postCard, 140, 28)
+postLabel("Reward", -78)
+local postGoldBox, postGold = makeInput(postCard, 80, 28)
 postGoldBox:SetPoint("TOPLEFT", 18, -98)
+postGold:SetNumeric(true)
+postGold:SetMaxLetters(6)
+local postGoldLbl = postCard:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+postGoldLbl:SetPoint("LEFT", postGoldBox, "RIGHT", 4, 0)
+postGoldLbl:SetText("g")
+postGoldLbl:SetTextColor(C.gold[1], C.gold[2], C.gold[3])
+
+local postSilverBox, postSilver = makeInput(postCard, 56, 28)
+postSilverBox:SetPoint("LEFT", postGoldLbl, "RIGHT", 10, 0)
+postSilver:SetNumeric(true)
+postSilver:SetMaxLetters(2)
+local postSilverLbl = postCard:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+postSilverLbl:SetPoint("LEFT", postSilverBox, "RIGHT", 4, 0)
+postSilverLbl:SetText("s")
+postSilverLbl:SetTextColor(0.78, 0.80, 0.85)
+
+local postCopperBox, postCopper = makeInput(postCard, 56, 28)
+postCopperBox:SetPoint("LEFT", postSilverLbl, "RIGHT", 10, 0)
+postCopper:SetNumeric(true)
+postCopper:SetMaxLetters(2)
+local postCopperLbl = postCard:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+postCopperLbl:SetPoint("LEFT", postCopperBox, "RIGHT", 4, 0)
+postCopperLbl:SetText("c")
+postCopperLbl:SetTextColor(0.80, 0.50, 0.25)
 
 postLabel("Reason / Note", -138)
 local postNoteBox, postNote = makeInput(postCard, 480, 28)
@@ -555,11 +606,16 @@ postNoteBox:SetPoint("TOPLEFT", 18, -158)
 local postSubmit = makeBtn(postCard, "Post Bounty", 140, 30, function()
   local name = postName:GetText()
   if not name or name == "" then return end
-  local g = tonumber(postGold:GetText()) or 0
-  local reward = g > 0 and { kind = "gold", amount = math.floor(g * 10000) } or { kind = "none", amount = 0 }
+  local g = math.max(0, math.floor(tonumber(postGold:GetText()) or 0))
+  local s = math.max(0, math.floor(tonumber(postSilver:GetText()) or 0))
+  local c = math.max(0, math.floor(tonumber(postCopper:GetText()) or 0))
+  local amount = g * 10000 + s * 100 + c
+  local reward = amount > 0 and { kind = "gold", amount = amount } or { kind = "none", amount = 0 }
   ns.Bounties.Post(name, reward, postNote:GetText(), "kenshokin")
   postName:SetText("")
   postGold:SetText("")
+  postSilver:SetText("")
+  postCopper:SetText("")
   postNote:SetText("")
   M.ShowTab(1)
 end, true)
@@ -604,42 +660,238 @@ local function originLabel(origin)
   return origin:sub(1, 1):upper() .. origin:sub(2)
 end
 
+local layerMenu = CreateFrame("Frame", nil, frame, "BackdropTemplate")
+layerMenu:SetFrameStrata("TOOLTIP")
+layerMenu:SetClampedToScreen(true)
+skin(layerMenu, { 0.05, 0.058, 0.080, 0.98 }, C.goldDim)
+layerMenu:Hide()
+layerMenu.rows = {}
+
+local function showLayerMenu()
+  if layerMenu:IsShown() then layerMenu:Hide(); return end
+  local list = ns.Layer and ns.Layer.KnownLayers and ns.Layer.KnownLayers() or {}
+  for _, btn in ipairs(layerMenu.rows) do btn:Hide() end
+  local count = math.max(1, math.min(#list, 12))
+  layerMenu:SetSize(290, 32 + count * 26)
+  layerMenu:ClearAllPoints()
+  layerMenu:SetPoint("TOPRIGHT", layerBtn, "BOTTOMRIGHT", 0, -4)
+  if not layerMenu.title then
+    layerMenu.title = layerMenu:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    layerMenu.title:SetPoint("TOPLEFT", 10, -8)
+    layerMenu.title:SetText("Known Layers (click to request swap)")
+    layerMenu.title:SetTextColor(C.gold[1], C.gold[2], C.gold[3])
+  end
+  if #list == 0 then
+    local b = layerMenu.rows[1]
+    if not b then
+      b = makeBtn(layerMenu, "No known layers yet", 270, 22, function() layerMenu:Hide() end)
+      b:SetPoint("TOPLEFT", 10, -26)
+      layerMenu.rows[1] = b
+    end
+    b.label:SetText("No known layers yet")
+    setBtnEnabled(b, false)
+    b:Show()
+  else
+    for i = 1, count do
+      local entry = list[i]
+      local b = layerMenu.rows[i]
+      if not b then
+        b = makeBtn(layerMenu, "", 270, 22, nil)
+        b:SetPoint("TOPLEFT", 10, -(26 + (i - 1) * 26))
+        layerMenu.rows[i] = b
+      end
+      local suffix = entry.isCurrent and " (Current)" or (entry.peerCount > 0 and string.format(" (%d peer%s)", entry.peerCount, entry.peerCount == 1 and "" or "s") or "")
+      b.label:SetText(string.format("%s · %s%s", tostring(entry.id), tostring(entry.zone or "?"), suffix))
+      setBtnEnabled(b, not entry.isCurrent)
+      b:SetScript("OnClick", function()
+        layerMenu:Hide()
+        if entry.isCurrent or not ns.Layer or not ns.Layer.RequestSwap then return end
+        local ok, err = ns.Layer.RequestSwap(entry.id, entry.zone)
+        if not ok and err and ns.Util and ns.Util.Print then ns.Util.Print(err) end
+      end)
+      b:Show()
+    end
+  end
+  layerMenu:Show()
+end
+
+layerBtn:SetScript("OnEnter", function(self)
+  headerMeta:SetTextColor(C.gold[1], C.gold[2], C.gold[3])
+  if _G.GameTooltip then
+    _G.GameTooltip:SetOwner(self, "ANCHOR_BOTTOMLEFT")
+    _G.GameTooltip:SetText("Current Layer", 1, 0.82, 0.2)
+    _G.GameTooltip:AddLine("Click to pick a known layer and request a group invite from Kenshokin peers.", 1, 1, 1, true)
+    _G.GameTooltip:Show()
+  end
+end)
+layerBtn:SetScript("OnLeave", function()
+  headerMeta:SetTextColor(C.muted[1], C.muted[2], C.muted[3])
+  if _G.GameTooltip then _G.GameTooltip:Hide() end
+end)
+layerBtn:SetScript("OnClick", showLayerMenu)
+
+local trackMenu = CreateFrame("Frame", nil, frame, "BackdropTemplate")
+trackMenu:SetSize(210, 62)
+trackMenu:SetFrameStrata("TOOLTIP")
+trackMenu:SetClampedToScreen(true)
+skin(trackMenu, { 0.05, 0.058, 0.080, 0.98 }, C.goldDim)
+trackMenu:Hide()
+trackMenu.title = trackMenu:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+trackMenu.title:SetPoint("TOPLEFT", 10, -8)
+trackMenu.title:SetPoint("TOPRIGHT", -10, -8)
+trackMenu.title:SetJustifyH("LEFT")
+trackMenu.btn = makeBtn(trackMenu, "Track across layers", 190, 24, nil, true)
+trackMenu.btn:SetPoint("BOTTOMLEFT", 10, 8)
+
+local function showTrackMenu(record, classFile)
+  if not record or not record.targetKey then return end
+  local tracked = ns.Layer and ns.Layer.GetTrackedTarget and ns.Layer.GetTrackedTarget()
+  local isTracked = tracked == record.targetKey
+  local cc = classFile and _G.RAID_CLASS_COLORS and _G.RAID_CLASS_COLORS[classFile]
+  trackMenu.title:SetText(record.target or record.targetKey)
+  if cc then trackMenu.title:SetTextColor(cc.r or 1, cc.g or 1, cc.b or 1) else trackMenu.title:SetTextColor(C.gold[1], C.gold[2], C.gold[3]) end
+  trackMenu.btn.label:SetText(isTracked and "Untrack target" or "Track across layers")
+  trackMenu.btn:SetScript("OnClick", function()
+    trackMenu:Hide()
+    if ns.Layer and ns.Layer.SetTrackedTarget then
+      local nowTracked = ns.Layer.SetTrackedTarget(record.targetKey)
+      if ns.Util and ns.Util.Print then
+        ns.Util.Print(nowTracked and ("Tracking " .. tostring(record.target) .. " across layers.") or ("Stopped tracking " .. tostring(record.target) .. "."))
+      end
+    end
+    M.RefreshBounties()
+  end)
+  local scale = UIParent and UIParent.GetEffectiveScale and UIParent:GetEffectiveScale() or 1
+  local cx, cy = GetCursorPosition()
+  trackMenu:ClearAllPoints()
+  trackMenu:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", cx / scale, cy / scale)
+  trackMenu:Show()
+end
+
+local function updateDetailText()
+  if not selectedReport then
+    detailText:SetText("Select a bounty above to prepare claim mail (requires confirmed combat-log kill) or copy Discord announcement.")
+    return
+  end
+  local r = selectedReport
+  local posters, seenPosters = {}, {}
+  for _, rep in ipairs((selectedEntry and selectedEntry.reports) or { r }) do
+    local p = (rep.poster and rep.poster ~= "") and rep.poster or "Unknown"
+    local pk = (ns.Util and ns.Util.NameKey and ns.Util.NameKey(p)) or p:lower()
+    if not seenPosters[pk] then
+      seenPosters[pk] = true
+      posters[#posters + 1] = p
+    end
+  end
+  local posterPart = #posters > 1 and string.format("Posters (%d): %s", #posters, table.concat(posters, ", ")) or ("Poster: " .. (posters[1] or "Unknown"))
+  local loc = placeText(r.targetKey)
+  local locPart = loc ~= "" and ("  ·  Seen: " .. loc) or ""
+  local target = ns.Targets and ns.Targets.Get and ns.Targets.Get(r.targetKey)
+  local s = target and target.lastSighting
+  local layerPart = (type(s) == "table" and s.layer and s.layer ~= "") and ("  ·  Layer " .. tostring(s.layer)) or ""
+  local killed = r.state == "claimed" or (ns.Payments and ns.Payments.HasConfirmedKill and ns.Payments.HasConfirmedKill(r.targetKey))
+  local status = killed and "KILLED" or r.state
+  local mailPart = r.mailPrepared and "  ·  Mail prepared" or ""
+  detailText:SetText(string.format("%s  ·  %s  ·  Source: %s  ·  %s  ·  %s%s%s%s", r.target, posterPart, originLabel(r.origin), status, ns.Theme.Reward(r), locPart, layerPart, mailPart))
+end
+
+local function scrollBoardToIndex(idx)
+  local sf = boardList and boardList.scrollFrame
+  if not sf or not idx or idx < 1 then return end
+  local function apply()
+    if sf.UpdateScrollChildRect then sf:UpdateScrollChildRect() end
+    local viewH = sf.GetHeight and sf:GetHeight() or 0
+    local contentH = boardList.GetHeight and boardList:GetHeight() or 0
+    local rowTop = (idx - 1) * 38
+    local targetY = math.max(0, rowTop - math.max(0, (viewH - 38) * 0.5))
+    if viewH > 0 and contentH > viewH then
+      targetY = math.min(targetY, contentH - viewH)
+    elseif viewH > 0 then
+      targetY = 0
+    end
+    if sf.SetVerticalScroll then sf:SetVerticalScroll(targetY) end
+  end
+  apply()
+  if C_Timer and C_Timer.After and (sf.GetHeight and sf:GetHeight() or 0) <= 0 then
+    C_Timer.After(0, apply)
+  end
+end
+
+function M.SelectTarget(targetKey)
+  if not targetKey then return false end
+  if ns.Pins then ns.Pins.selectedTargetKey = targetKey end
+  if not ns.BountyBoard or not ns.BountyBoard.Rows then return false end
+  for idx, entry in ipairs(ns.BountyBoard.Rows(sortBy, { query = "" })) do
+    if entry.targetKey == targetKey and entry.reports and entry.reports[1] then
+      selectedReport = entry.reports[1]
+      selectedEntry = entry
+      if boardSearch and boardSearch:GetText() ~= "" then
+        boardSearch:SetText("")
+      end
+      if not frame:IsShown() or activeTab ~= 1 then
+        M.ShowTab(1)
+      else
+        M.RefreshBounties()
+      end
+      scrollBoardToIndex(idx)
+      return true
+    end
+  end
+  return false
+end
+
 function M.RefreshBounties()
   local rows, q = {}, (boardSearch:GetText() or ""):lower()
   local stillPresent = false
+  local trackedKey = ns.Layer and ns.Layer.GetTrackedTarget and ns.Layer.GetTrackedTarget()
   for _, entry in ipairs(ns.BountyBoard.Rows(sortBy, { query = q })) do
     local r = entry.reports[1]
     if r then
-      local isSel = selectedReport and selectedReport.id == r.id
-      if isSel then stillPresent = true end
+      local isSel = selectedReport and (selectedReport.targetKey == entry.targetKey or selectedReport.id == r.id)
+      if isSel then
+        stillPresent = true
+        selectedReport = r
+        selectedEntry = entry
+      end
       local target = ns.Targets and ns.Targets.Get and ns.Targets.Get(entry.targetKey)
       local loc = placeText(entry.targetKey)
       local locPart = loc ~= "" and ("  ·  " .. loc) or ""
       local killed = r.state == "claimed" or (ns.Payments and ns.Payments.HasConfirmedKill and ns.Payments.HasConfirmedKill(r.targetKey))
       local killedTag = killed and "  [KILLED]" or ""
       local mailTag = r.mailPrepared and "  [Mail Prepared]" or ""
+      local trackedTag = (trackedKey and trackedKey == entry.targetKey) and "  |cff4fd36b[TRACKED]|r" or ""
       rows[#rows + 1] = {
         record = r,
+        entry = entry,
         class = target and target.class or nil,
         selected = isSel,
-        left = string.format("%s  —  %s%s%s%s", r.target, r.poster or "Unknown", locPart, killedTag, mailTag),
+        left = string.format("%s  —  %s%s%s%s%s", r.target, r.poster or "Unknown", locPart, killedTag, mailTag, trackedTag),
         right = string.format("%d Beri  ·  %s", entry.beri or 0, ns.Theme.Reward(r)),
       }
     end
   end
   if selectedReport and not stillPresent then
     selectedReport = nil
-    detailText:SetText("Select a bounty above to prepare claim mail (requires confirmed combat-log kill) or copy Discord announcement.")
+    selectedEntry = nil
   end
-  paintRows(boardList, rows, function(item)
+  updateDetailText()
+  paintRows(boardList, rows, function(item, btn)
+    if btn == "RightButton" then
+      showTrackMenu(item.record, item.class)
+      return
+    end
+    trackMenu:Hide()
     selectedReport = item.record
-    local r = selectedReport
-    local loc = placeText(r.targetKey)
-    local locPart = loc ~= "" and ("  ·  Seen: " .. loc) or ""
-    local killed = r.state == "claimed" or (ns.Payments and ns.Payments.HasConfirmedKill and ns.Payments.HasConfirmedKill(r.targetKey))
-    local status = killed and "KILLED" or r.state
-    local mailPart = r.mailPrepared and "  ·  Mail prepared" or ""
-    detailText:SetText(string.format("%s  ·  Poster: %s  ·  Source: %s  ·  %s  ·  %s%s%s", r.target, r.poster or "Unknown", originLabel(r.origin), status, ns.Theme.Reward(r), locPart, mailPart))
+    selectedEntry = item.entry
+    if ns.Pins then ns.Pins.selectedTargetKey = selectedReport and selectedReport.targetKey or nil end
+    if WorldMapFrame and WorldMapFrame:IsShown() then
+      if ns.MapOpen and ns.MapOpen.Stitched and ns.MapOpen.Stitched() and ns.MapOpen.Redraw then
+        ns.MapOpen.Redraw()
+      elseif ns.MapBlizzard and ns.MapBlizzard.Refresh then
+        ns.MapBlizzard.last = nil
+        ns.MapBlizzard.Refresh()
+      end
+    end
     M.RefreshBounties()
   end)
   updateBoardButtons()

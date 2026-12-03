@@ -91,13 +91,20 @@ local function spot(unit)
   local mapID, x, y = playerPosition()
   local layer, layerSource = ns.Layer and ns.Layer.Observe and ns.Layer.Observe(unit) or nil, nil
   if layerSource ~= "shared" then layer = nil end
-  local _, labelSource = ns.Layer and ns.Layer.Current and ns.Layer.Current() or nil, nil
-  local label = select(1, ns.Layer and ns.Layer.Current and ns.Layer.Current() or nil)
+  if not layer and ns.Layer and ns.Layer.CurrentID then
+    local curID, _, curSrc = ns.Layer.CurrentID()
+    if curID then layer, layerSource = curID, curSrc end
+  end
+  local label, labelSource
+  if ns.Layer and ns.Layer.Current then label, labelSource = ns.Layer.Current() end
   local record = {
     t = now, targetKey = target.key, by = ns.Util.PlayerName(), mapID = mapID, x = x, y = y,
-    zoneName = GetZoneText(), layer = layer, layerSource = layerSource == "shared" and "shared" or layerSource,
+    zoneName = GetZoneText(), layer = layer, layerSource = layerSource,
     layerLabel = labelSource == "layerswap" and label or nil,
   }
+  if layer and ns.Layer and ns.Layer.NoteLayer then
+    ns.Layer.NoteLayer(layer, record.zoneName, layerSource or "local")
+  end
   remember(target, record)
   if now - (target.lastBroadcast or 0) < THROTTLE then return end
   target.lastBroadcast = now
@@ -107,8 +114,11 @@ local function spot(unit)
       ns.HeadHunterAdapter.SendSighting(target.name, mapID, now, x, y)
     end
     if ns.WantedAdapter and ns.WantedAdapter.SendSighting then
-      if ns.WantedAdapter.TrackTarget then ns.WantedAdapter.TrackTarget(target.name, target.guid) end
+      if ns.WantedAdapter.TrackTarget then ns.WantedAdapter.TrackTarget(target.name, target.guid, target) end
       ns.WantedAdapter.SendSighting(target, record)
+    end
+    if ns.BankaiHubAdapter and ns.BankaiHubAdapter.SendSighting then
+      ns.BankaiHubAdapter.SendSighting(target.name, record.zoneName, now, x, y)
     end
     local settings = ns.DB.Get().settings
     if settings.shareSightings ~= false and ns.Transport then
@@ -118,7 +128,7 @@ local function spot(unit)
       end
       ns.Transport.Send("SIGHTING", {
         target.key, now, record.zoneName or "-", mapID or 0, sx and string.format("%.4f", sx) or "0",
-        sy and string.format("%.4f", sy) or "0", layerSource == "shared" and (layer or "-") or "-",
+        sy and string.format("%.4f", sy) or "0", layer or "-",
         ns.Util.PlayerName(), classFile or className or "-", level or 0, race or "-", guild or "-", target.guid or "-",
       })
     end
@@ -147,6 +157,9 @@ function S.ImportWire(fields, sender)
   if (x and (x < 0 or x > 1)) or (y and (y < 0 or y > 1)) then return false end
   local zoneName = fields[3] ~= "-" and ns.Util.Sanitize(fields[3], 80) or ""
   local layerVal = fields[7] ~= "" and fields[7] ~= "-" and fields[7] or nil
+  if layerVal and ns.Layer and ns.Layer.NoteLayer then
+    ns.Layer.NoteLayer(layerVal, zoneName, "peer", sender, timestamp)
+  end
   local record = {
     targetKey = key, t = timestamp, by = ns.Util.SafeName(sender) or sender,
     zoneName = zoneName, mapID = tonumber(fields[4]), x = x, y = y,
@@ -162,6 +175,35 @@ function S.ImportWire(fields, sender)
   ns.Events.Emit("BOUNTY_SPOTTED", target, record)
   if ns.WantedAdapter and ns.WantedAdapter.SendSighting then
     ns.WantedAdapter.SendSighting(target, record)
+  end
+  return true
+end
+
+function S.PushTarget(targetKey)
+  local target = targetKey and ns.Targets and ns.Targets.Get and ns.Targets.Get(targetKey)
+  local record = target and target.lastSighting
+  if not target or type(record) ~= "table" then return false end
+  if ns.HeadHunterAdapter and ns.HeadHunterAdapter.SendSighting and record.mapID then
+    ns.HeadHunterAdapter.SendSighting(target.name, record.mapID, record.t or ns.Util.Now(), record.x, record.y)
+  end
+  if ns.WantedAdapter and ns.WantedAdapter.SendSighting then
+    if ns.WantedAdapter.TrackTarget then ns.WantedAdapter.TrackTarget(target.name, target.guid, target) end
+    ns.WantedAdapter.SendSighting(target, record)
+  end
+  if ns.BankaiHubAdapter and ns.BankaiHubAdapter.SendSighting then
+    ns.BankaiHubAdapter.SendSighting(target.name, record.zoneName, record.t or ns.Util.Now(), record.x, record.y)
+  end
+  local settings = ns.DB and ns.DB.Get and ns.DB.Get().settings
+  if settings and settings.shareSightings ~= false and ns.Transport then
+    local sx, sy = record.x, record.y
+    if settings.privacyCoords and sx and sy then
+      sx, sy = math.floor(sx * 100) / 100, math.floor(sy * 100) / 100
+    end
+    ns.Transport.Send("SIGHTING", {
+      target.key, tonumber(record.t) or ns.Util.Now(), record.zoneName or "-", tonumber(record.mapID) or 0,
+      sx and string.format("%.4f", sx) or "0", sy and string.format("%.4f", sy) or "0", record.layer or "-",
+      ns.Util.PlayerName(), target.class or "-", tonumber(target.level) or 0, target.race or "-", target.guild or "-", target.guid or "-",
+    })
   end
   return true
 end

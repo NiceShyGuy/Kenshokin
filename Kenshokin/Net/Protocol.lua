@@ -9,6 +9,7 @@ P.MAX_MESSAGE = 255
 P.TYPES = {
   HELLO = "H", PRESENCE = "N", BOUNTY = "B", SIGHTING = "S", CLAIM = "C", PAID = "P",
   REMOVE = "X", QUERY = "Q", OFFER = "O", DATA = "D", RELAY = "R", LAYER = "L", SCORE = "E", SCORE_QUERY = "F",
+  SWAP_REQ = "W", SWAP_DONE = "K", EXT_POST = "A",
 }
 P.LIMITS = {
   FLUSH = 3, COMBAT_FLUSH = 10, BURST = 4, PER_SECOND = 1, MAX_OUTBOX = 200, MAX_DIRECT = 150,
@@ -17,6 +18,7 @@ P.LIMITS = {
 local COUNTS = {
   HELLO = 2, PRESENCE = 3, BOUNTY = 12, SIGHTING = 13, CLAIM = 3, PAID = 2, REMOVE = 2,
   QUERY = 2, OFFER = 3, DATA = 3, RELAY = 3, LAYER = 4, SCORE = 6, SCORE_QUERY = 1,
+  SWAP_REQ = 4, SWAP_DONE = 3, EXT_POST = 20,
 }
 local NUMERIC = {
   HELLO = { [2] = true }, PRESENCE = { [2] = true },
@@ -25,6 +27,8 @@ local NUMERIC = {
   CLAIM = { [3] = true }, PAID = { [2] = true }, QUERY = { [1] = true, [2] = true },
   OFFER = { [1] = true, [2] = true, [3] = true }, DATA = { [2] = true },
   RELAY = { [1] = true }, LAYER = { [2] = true, [4] = true }, SCORE = { [2] = true, [3] = true, [4] = true, [5] = true, [6] = true }, SCORE_QUERY = { [1] = true },
+  SWAP_REQ = { [4] = true }, SWAP_DONE = { [3] = true },
+  EXT_POST = { [5] = true, [6] = true, [7] = true, [9] = true, [11] = true, [16] = true, [20] = true },
 }
 local RAW = { RELAY = { [3] = true }, DATA = { [3] = true } }
 

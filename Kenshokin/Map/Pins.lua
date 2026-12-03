@@ -105,6 +105,9 @@ local function onPinEnter(self)
   if type(s) == "table" then
     GameTooltip:AddLine(" ")
     GameTooltip:AddDoubleLine("Last seen", zoneLabel(s, cell) .. ", " .. ageText(s.t), 1, 1, 1, 0.65, 0.68, 0.72)
+    if s.layer and s.layer ~= "" then
+      GameTooltip:AddDoubleLine("Layer", tostring(s.layer), 1, 1, 1, 0.65, 0.68, 0.72)
+    end
     local cnt = info.sightingsCount or cell.count or 1
     GameTooltip:AddDoubleLine("Seen", string.format("%d time%s", cnt, cnt == 1 and "" or "s"), 1, 1, 1, 0.65, 0.68, 0.72)
     GameTooltip:AddDoubleLine("You won / they won", string.format("%d / %d", info.wins or 0, info.losses or 0), 1, 1, 1, 0.65, 0.68, 0.72)
@@ -129,26 +132,41 @@ local function onPinLeave()
 end
 
 local function onPinMouseUp(self, button)
-  if button ~= "LeftButton" or not (IsShiftKeyDown and IsShiftKeyDown()) then return end
-  if _G.WorldMapFrame and type(_G.WorldMapFrame.ProcessCanvasClickHandlers) == "function" then
-    local ok, handled = pcall(_G.WorldMapFrame.ProcessCanvasClickHandlers, _G.WorldMapFrame, "LeftButton")
-    if ok and handled then return end
-  end
-  local s = self.cell and self.cell.lead and self.cell.lead.sighting
-  local mapID = s and tonumber(s.mapID) or (_G.WorldMapFrame and _G.WorldMapFrame.GetMapID and _G.WorldMapFrame:GetMapID())
-  local x = (s and tonumber(s.x)) or (self.cell and self.cell.x)
-  local y = (s and tonumber(s.y)) or (self.cell and self.cell.y)
-  if mapID and x and y and _G.C_Map and _G.C_Map.SetUserWaypoint and _G.UiMapPoint and _G.UiMapPoint.CreateFromCoordinates then
-    local pt = _G.UiMapPoint.CreateFromCoordinates(mapID, x, y)
-    if pt then
-      pcall(_G.C_Map.SetUserWaypoint, pt)
-      if _G.C_SuperTrack and _G.C_SuperTrack.SetSuperTrackedUserWaypoint then
-        pcall(_G.C_SuperTrack.SetSuperTrackedUserWaypoint, true)
-      end
-      if _G.ShortestPathForeverTravelToPinButton and type(_G.ShortestPathForeverTravelToPinButton.Click) == "function" then
-        pcall(_G.ShortestPathForeverTravelToPinButton.Click, _G.ShortestPathForeverTravelToPinButton)
+  if button ~= "LeftButton" then return end
+  if IsShiftKeyDown and IsShiftKeyDown() then
+    if _G.WorldMapFrame and type(_G.WorldMapFrame.ProcessCanvasClickHandlers) == "function" then
+      local ok, handled = pcall(_G.WorldMapFrame.ProcessCanvasClickHandlers, _G.WorldMapFrame, "LeftButton")
+      if ok and handled then return end
+    end
+    local s = self.cell and self.cell.lead and self.cell.lead.sighting
+    local mapID = s and tonumber(s.mapID) or (_G.WorldMapFrame and _G.WorldMapFrame.GetMapID and _G.WorldMapFrame:GetMapID())
+    local x = (s and tonumber(s.x)) or (self.cell and self.cell.x)
+    local y = (s and tonumber(s.y)) or (self.cell and self.cell.y)
+    if mapID and x and y and _G.C_Map and _G.C_Map.SetUserWaypoint and _G.UiMapPoint and _G.UiMapPoint.CreateFromCoordinates then
+      local pt = _G.UiMapPoint.CreateFromCoordinates(mapID, x, y)
+      if pt then
+        pcall(_G.C_Map.SetUserWaypoint, pt)
+        if _G.C_SuperTrack and _G.C_SuperTrack.SetSuperTrackedUserWaypoint then
+          pcall(_G.C_SuperTrack.SetSuperTrackedUserWaypoint, true)
+        end
+        if _G.ShortestPathForeverTravelToPinButton and type(_G.ShortestPathForeverTravelToPinButton.Click) == "function" then
+          pcall(_G.ShortestPathForeverTravelToPinButton.Click, _G.ShortestPathForeverTravelToPinButton)
+        end
       end
     end
+    return
+  end
+  local key = self.cell and self.cell.lead and self.cell.lead.key
+  if not key then return end
+  P.selectedTargetKey = key
+  if ns.MainWindow and ns.MainWindow.SelectTarget then
+    ns.MainWindow.SelectTarget(key)
+  end
+  if ns.MapOpen and ns.MapOpen.Stitched and ns.MapOpen.Stitched() and ns.MapOpen.Redraw then
+    ns.MapOpen.Redraw()
+  elseif ns.MapBlizzard and ns.MapBlizzard.Refresh then
+    ns.MapBlizzard.last = nil
+    ns.MapBlizzard.Refresh()
   end
 end
 
@@ -177,41 +195,133 @@ local function canvasScale(parent)
   return 1
 end
 
+function P.Spread(parent, provider)
+  if not parent or not provider or not provider.markers then return end
+  local width = parent.GetWidth and parent:GetWidth() or 0
+  local height = parent.GetHeight and parent:GetHeight() or 0
+  if width <= 0 or height <= 0 then return end
+  local scale = canvasScale(parent)
+  provider._lastScale = scale
+  local active = {}
+  for _, marker in ipairs(provider.markers) do
+    if marker:IsShown() and marker._x and marker._y then
+      active[#active + 1] = {
+        m = marker,
+        px = marker._x * width * scale,
+        py = -marker._y * height * scale,
+        k = (marker.cell and marker.cell.lead and marker.cell.lead.key) or "",
+      }
+    end
+  end
+  local used = {}
+  local thresh2 = 11 * 11
+  for i = 1, #active do
+    if not used[i] then
+      used[i] = true
+      local group = { active[i] }
+      for j = i + 1, #active do
+        if not used[j] then
+          local dx = active[j].px - active[i].px
+          local dy = active[j].py - active[i].py
+          if (dx * dx + dy * dy) <= thresh2 then
+            used[j] = true
+            group[#group + 1] = active[j]
+          end
+        end
+      end
+      if #group == 1 then
+        local it = group[1]
+        it.m:SetScale(1 / scale)
+        it.m:ClearAllPoints()
+        it.m:SetPoint("CENTER", parent, "TOPLEFT", it.px, it.py)
+      else
+        table.sort(group, function(a, b) return a.k < b.k end)
+        local cx, cy = 0, 0
+        for _, it in ipairs(group) do cx, cy = cx + it.px, cy + it.py end
+        cx, cy = cx / #group, cy / #group
+        local n = #group
+        local rad = n == 2 and 7 or (n <= 4 and 10 or 13)
+        for idx, it in ipairs(group) do
+          local ox, oy = 0, 0
+          if n == 2 then
+            ox = idx == 1 and -7 or 7
+          else
+            local ang = (2 * math.pi * (idx - 1)) / n
+            ox = math.cos(ang) * rad
+            oy = math.sin(ang) * rad
+          end
+          it.m:SetScale(1 / scale)
+          it.m:ClearAllPoints()
+          it.m:SetPoint("CENTER", parent, "TOPLEFT", cx + ox, cy + oy)
+        end
+      end
+    end
+  end
+end
+
 function P.Rescale(parent, provider)
   if not parent or not provider or not provider.markers then return end
   local scale = canvasScale(parent)
   if provider._lastScale and math.abs(scale - provider._lastScale) < 0.01 then return end
-  provider._lastScale = scale
-  local width = parent.GetWidth and parent:GetWidth() or 0
-  local height = parent.GetHeight and parent:GetHeight() or 0
-  if width <= 0 or height <= 0 then return end
-  for _, marker in ipairs(provider.markers) do
-    if marker:IsShown() and marker._x and marker._y then
-      marker:SetScale(1 / scale)
-      marker:ClearAllPoints()
-      marker:SetPoint("CENTER", parent, "TOPLEFT", marker._x * width * scale, -marker._y * height * scale)
-    end
+  P.Spread(parent, provider)
+end
+
+local function isSelectedCell(cell)
+  local sel = P.selectedTargetKey
+  if not sel or type(cell) ~= "table" then return false end
+  return cell.lead and cell.lead.key == sel
+end
+
+local function ensureLayers(marker)
+  if not marker.bg then
+    marker.bg = marker:CreateTexture(nil, "BACKGROUND")
+    marker.bg:SetAllPoints()
   end
+  if not marker.goldRing then
+    marker.goldRing = marker:CreateTexture(nil, "BORDER")
+    marker.goldRing:SetPoint("TOPLEFT", 1, -1)
+    marker.goldRing:SetPoint("BOTTOMRIGHT", -1, 1)
+    marker.goldRing:SetColorTexture(1, 0.82, 0.12, 1)
+  end
+  if not marker.innerBlack then
+    marker.innerBlack = marker:CreateTexture(nil, "ARTWORK")
+    marker.innerBlack:SetPoint("TOPLEFT", 3, -3)
+    marker.innerBlack:SetPoint("BOTTOMRIGHT", -3, 3)
+    marker.innerBlack:SetColorTexture(0, 0, 0, 0.9)
+  end
+  if not marker.texture then
+    marker.texture = marker:CreateTexture(nil, "OVERLAY")
+  end
+end
+
+local function styleMarker(marker, cell, baseLvl, openMapOffset)
+  ensureLayers(marker)
+  local selected = isSelectedCell(cell)
+  local pad = selected and 4 or 1
+  marker:SetSize(selected and 16 or 10, selected and 16 or 10)
+  marker.bg:SetColorTexture(0, 0, 0, selected and 0.9 or 0.85)
+  marker.goldRing:SetShown(selected)
+  marker.innerBlack:SetShown(selected)
+  marker.texture:ClearAllPoints()
+  marker.texture:SetPoint("TOPLEFT", pad, -pad)
+  marker.texture:SetPoint("BOTTOMRIGHT", -pad, pad)
+  local r, g, b = classColor(cell.class)
+  marker.texture:SetColorTexture(r, g, b, selected and 1 or math.min(0.95, 0.65 + (cell.intensity or 0) * 0.3))
+  local offset = selected and (openMapOffset and 30 or 2600) or (openMapOffset and 5 or 2500)
+  marker:SetFrameLevel(math.min(9500, baseLvl + offset))
 end
 
 function P.Place(parent, cell)
   if not parent or not cell or cell.x < 0 or cell.x > 1 or cell.y < 0 or cell.y > 1 then return nil end
   local marker = CreateFrame("Frame", nil, parent)
-  marker:SetSize(10, 10)
   local scale = canvasScale(parent)
   marker:SetScale(1 / scale)
-  local bg = marker:CreateTexture(nil, "BACKGROUND")
-  bg:SetAllPoints()
-  bg:SetColorTexture(0, 0, 0, 0.85)
-  local texture = marker:CreateTexture(nil, "OVERLAY")
-  texture:SetPoint("TOPLEFT", 1, -1)
-  texture:SetPoint("BOTTOMRIGHT", -1, 1)
-  local r, g, b = classColor(cell.class)
-  texture:SetColorTexture(r, g, b, math.min(0.95, 0.65 + (cell.intensity or 0) * 0.3))
-  marker.cell = cell
-  setupMarker(marker)
   local baseLvl = parent.GetFrameLevel and parent:GetFrameLevel() or 1
-  marker:SetFrameLevel(math.min(9500, baseLvl + 2500))
+  styleMarker(marker, cell, baseLvl, false)
+  marker.cell = cell
+  marker._x = cell.x
+  marker._y = cell.y
+  setupMarker(marker)
   local width, height = parent:GetWidth(), parent:GetHeight()
   if not width or width <= 0 then return nil end
   marker:SetPoint("CENTER", parent, "TOPLEFT", cell.x * width * scale, -cell.y * height * scale)
@@ -233,12 +343,6 @@ function P.Sync(parent, provider, points)
       local marker = provider.markers[used]
       if not marker then
         marker = CreateFrame("Frame", nil, parent)
-        marker.bg = marker:CreateTexture(nil, "BACKGROUND")
-        marker.bg:SetAllPoints()
-        marker.bg:SetColorTexture(0, 0, 0, 0.85)
-        marker.texture = marker:CreateTexture(nil, "OVERLAY")
-        marker.texture:SetPoint("TOPLEFT", 1, -1)
-        marker.texture:SetPoint("BOTTOMRIGHT", -1, 1)
         setupMarker(marker)
         provider.markers[used] = marker
       end
@@ -247,18 +351,16 @@ function P.Sync(parent, provider, points)
       marker._y = y
       marker:SetParent(parent)
       local baseLvl = parent.GetFrameLevel and parent:GetFrameLevel() or 1
-      marker:SetFrameLevel(math.min(9500, baseLvl + 5))
       marker:ClearAllPoints()
-      marker:SetSize(10, 10)
       marker:SetScale(1 / scale)
-      local r, g, b = classColor(cell.class)
-      marker.texture:SetColorTexture(r, g, b, math.min(0.95, 0.65 + (cell.intensity or 0) * 0.3))
+      styleMarker(marker, cell, baseLvl, true)
       marker:SetPoint("CENTER", parent, "TOPLEFT", x * width * scale, -y * height * scale)
       marker:Show()
     end
   end
   provider._lastScale = scale
   for index = used + 1, #provider.markers do provider.markers[index]:Hide() end
+  P.Spread(parent, provider)
 end
 
 function P.MapID(canvas)

@@ -119,6 +119,9 @@ function T.Beacon()
 end
 
 function T.Init()
+  if C_ChatInfo and type(C_ChatInfo.RegisterAddonMessagePrefix) == "function" then
+    pcall(C_ChatInfo.RegisterAddonMessagePrefix, ns.Protocol.PREFIX)
+  end
   T.Join()
   if ChatFrame_AddMessageEventFilter and not T.filtered then
     T.filtered = true
@@ -212,6 +215,12 @@ local function handle(kind, fields, sender, distribution, faction, nested)
     end
   elseif kind == "LAYER" then
     ns.Events.Emit("LAYER_REPORT", fields, sender)
+  elseif kind == "SWAP_REQ" then
+    ns.Events.Emit("SWAP_REQ", fields, sender)
+  elseif kind == "SWAP_DONE" then
+    ns.Events.Emit("SWAP_DONE", fields, sender)
+  elseif kind == "EXT_POST" and ns.Bounties and ns.Bounties.ImportExternalPost then
+    ns.Bounties.ImportExternalPost(fields, sender)
   end
   return true, key
 end
@@ -240,6 +249,16 @@ function T.OnChannel(message, sender, _, channelName, _, _, _, _, baseName)
 end
 
 ns.Events.On("CHAT_MSG_CHANNEL", T.OnChannel)
+ns.Events.On("CHAT_MSG_ADDON", function(prefix, message, distribution, sender)
+  if prefix ~= ns.Protocol.PREFIX then return end
+  if type(message) ~= "string" or #message == 0 or #message > 255 then return end
+  if distribution ~= "CHANNEL" and distribution ~= "GUILD" and distribution ~= "PARTY" and distribution ~= "RAID" and distribution ~= "WHISPER" then return end
+  local kind, _, faction, records = ns.Protocol.Decode(message)
+  if kind ~= "EXT_POST" or not records then return end
+  for _, fields in ipairs(records) do
+    handle(kind, fields, sender or ns.Util.PlayerName(), distribution, faction, false)
+  end
+end)
 ns.Events.On("PLAYER_ENTERING_WORLD", function()
   T.Join()
   T.Send("HELLO", { ns.Util.PlayerName(), ns.Util.Now() })

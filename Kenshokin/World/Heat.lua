@@ -32,7 +32,8 @@ function ns.Heat.Aggregates(mapID, window)
   for _, sighting in ipairs(ns.Heat.ForMap(mapID, window)) do
     local age = now - (tonumber(sighting.t) or 0)
     if age <= limit then
-      local key = math.floor(sighting.x / size) .. ":" .. math.floor(sighting.y / size)
+      local tkey = sighting.targetKey or (sighting.target and ns.Util.NameKey(sighting.target))
+      local key = tkey or (math.floor(sighting.x / size) .. ":" .. math.floor(sighting.y / size))
       local cell = cells[key] or { x = sighting.x, y = sighting.y, count = 0, latest = 0, reporters = {}, byTarget = {} }
       cell.count = cell.count + 1
       local t = tonumber(sighting.t) or 0
@@ -42,7 +43,6 @@ function ns.Heat.Aggregates(mapID, window)
         cell.y = sighting.y
       end
       cell.reporters[sighting.by or "unknown"] = true
-      local tkey = sighting.targetKey or (sighting.target and ns.Util.NameKey(sighting.target))
       if tkey then
         local target = db and db.targets and db.targets[tkey]
         local prev = cell.byTarget[tkey]
@@ -73,6 +73,22 @@ function ns.Heat.Aggregates(mapID, window)
     local list = {}
     for _, info in pairs(cell.byTarget) do list[#list + 1] = info end
     table.sort(list, function(a, b) return (a.t or 0) > (b.t or 0) end)
+    local selKey = ns.Pins and ns.Pins.selectedTargetKey
+    if selKey and cell.byTarget[selKey] then
+      for idx, info in ipairs(list) do
+        if info.key == selKey then
+          if idx > 1 then
+            table.remove(list, idx)
+            table.insert(list, 1, info)
+          end
+          if type(info.sighting) == "table" and type(info.sighting.x) == "number" and type(info.sighting.y) == "number" then
+            cell.x = info.sighting.x
+            cell.y = info.sighting.y
+          end
+          break
+        end
+      end
+    end
     cell.targets = list
     cell.lead = list[1]
     cell.class = cell.lead and cell.lead.class or nil

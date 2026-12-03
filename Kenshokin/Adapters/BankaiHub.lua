@@ -32,12 +32,17 @@ function A.ImportSavedVariables()
       local amount, created = moneyCopper(post[2]), tonumber(post.ts)
       if target and amount and amount >= 0 and amount <= 2147480000 and created and created <= now + 300 and created + 30 * 86400 > now then
         local paid = type(db.paid) == "table" and db.paid[id] ~= nil
-        if ns.Bounties.Import({
+        local saved, inserted = nil, ns.Bounties.Import({
           target = target, poster = poster or "BankaiHub", origin = "bankaihub", originRef = tostring(id),
           reward = { kind = amount > 0 and "gold" or "none", amount = amount },
           note = tostring(post[3] or ""):sub(1, 60), created = created, sourceExpires = created + 7 * 86400,
           expires = created + 30 * 86400, verified = true, passive = false,
-        }) then count = count + 1 end
+        })
+        if inserted then
+          count = count + 1
+          saved = ns.DB.Get().reports["bankaihub:" .. tostring(id)]
+          if saved and ns.Bounties.BroadcastExternal then ns.Bounties.BroadcastExternal(saved) end
+        end
         if paid then ns.Bounties.NoteSource("bankaihub", id, "paid", true) end
       end
     end
@@ -51,12 +56,16 @@ function A.Apply(fields, sender, verified)
     local id, poster, created = fields[2], ns.Util.SafeName(fields[4]), tonumber(fields[5])
     local target, amount = ns.Util.SafeName(fields[6]), moneyCopper(fields[7])
     if id and #id <= 80 and target and amount and amount >= 0 and amount <= 2147480000 and created and created > 0 then
-      ns.Bounties.Import({
+      local inserted = ns.Bounties.Import({
         target = target, poster = poster or sender, origin = "bankaihub", originRef = id,
         reward = { kind = amount > 0 and "gold" or "none", amount = amount },
         note = tostring(fields[8] or ""):sub(1, 60), created = created, sourceExpires = created + 7 * 86400,
         expires = created + 30 * 86400, passive = not verified, verified = verified == true,
       })
+      if inserted and verified and ns.Bounties.BroadcastExternal then
+        local saved = ns.DB.Get().reports["bankaihub:" .. tostring(id)]
+        if saved then ns.Bounties.BroadcastExternal(saved) end
+      end
     end
   elseif tag == "X" and #fields >= 5 then
     ns.Bounties.NoteSource("bankaihub", fields[2], "void", verified == true)
@@ -65,7 +74,42 @@ function A.Apply(fields, sender, verified)
     ns.Events.Emit("BANKAIHUB_PAID", fields[2], fields[3], tonumber(fields[4]), sender)
   elseif tag == "PD" and #fields >= 6 then
     ns.Events.Emit("BANKAIHUB_DETAILS", fields, sender)
+  elseif tag == "E" and #fields >= 5 then
+    local by = ns.Util.SafeName(fields[2]) or sender
+    local target = ns.Util.SafeName(fields[3])
+    local ts = tonumber(fields[4])
+    local zone = fields[5] ~= "" and fields[5] or nil
+    local xPct, yPct = tonumber(fields[6]), tonumber(fields[7])
+    if target and ts and ns.Sightings and ns.Sightings.RecordExternal then
+      ns.Sightings.RecordExternal(target, {
+        t = ts, zoneName = zone,
+        x = xPct and xPct >= 0 and xPct <= 100 and (xPct / 100) or nil,
+        y = yPct and yPct >= 0 and yPct <= 100 and (yPct / 100) or nil,
+        by = by, source = "BankaiHub",
+      })
+    end
   end
+end
+
+local lastBankaiSent = {}
+
+function A.SendSighting(targetName, zoneName, t, x, y)
+  if ns.Adapter.State("BankaiHub", "BankaiHub") ~= "loaded" then return false end
+  if not C_ChatInfo or type(C_ChatInfo.SendAddonMessage) ~= "function" then return false end
+  if type(IsInGuild) ~= "function" or not IsInGuild() then return false end
+  local safe = ns.Util.SafeName(targetName)
+  if not safe then return false end
+  local now = ns.Util.Now()
+  local key = ns.Util.NameKey(safe) or safe
+  if lastBankaiSent[key] and now - lastBankaiSent[key] < 60 then return false end
+  lastBankaiSent[key] = now
+  local me = ns.Util.PlayerName()
+  local z = tostring(zoneName or ""):gsub("[~|\r\n]", " "):sub(1, 40)
+  local xp = type(x) == "number" and string.format("%.0f", x * 100) or ""
+  local yp = type(y) == "number" and string.format("%.0f", y * 100) or ""
+  local msg = string.format("E~%s~%s~%d~%s~%s~%s", me, safe:sub(1, 40), tonumber(t) or now, z, xp, yp)
+  pcall(C_ChatInfo.SendAddonMessage, "BANKAIHUB", msg, "GUILD")
+  return true
 end
 
 function A.Init()

@@ -85,18 +85,62 @@ function A.SendSighting(targetName, mapID, t, x, y)
   if type(GetChannelName) == "function" then
     local id = tonumber((GetChannelName("HeadHunterSync"))) or 0
     if id > 0 then
-      pcall(C_ChatInfo.SendAddonMessage, "HH1", msg, "CHANNEL", tostring(id))
+      pcall(C_ChatInfo.SendAddonMessage, "HeadHunter", msg, "CHANNEL", tostring(id))
       sent = true
     end
   end
   if type(IsInGuild) == "function" and IsInGuild() then
-    pcall(C_ChatInfo.SendAddonMessage, "HH1", msg, "GUILD")
+    pcall(C_ChatInfo.SendAddonMessage, "HeadHunter", msg, "GUILD")
     sent = true
   end
   return sent
 end
 
+local function decodeHHCoord(s)
+  local n = fromB36(s)
+  return (n and n <= 999) and (n / 1000) or nil
+end
+
+local function resolveOutlaw(outlawId)
+  if type(outlawId) ~= "string" or outlawId == "" then return nil end
+  local db = _G.HeadHunter_DB
+  local enemy = type(db) == "table" and type(db.enemies) == "table" and db.enemies[outlawId]
+  if not enemy and type(db) == "table" and type(db.homes) == "table" then
+    for _, home in pairs(db.homes) do
+      if type(home) == "table" and type(home.enemies) == "table" and home.enemies[outlawId] then
+        enemy = home.enemies[outlawId]
+        break
+      end
+    end
+  end
+  if type(enemy) == "table" then
+    return ns.Util.SafeName(enemy.key or enemy.name), enemy
+  end
+  if not outlawId:find("^guid:") then
+    return ns.Util.SafeName(outlawId), nil
+  end
+  return nil
+end
+
 function A.OnMessage(message, sender)
+  if type(message) == "string" then
+    local ver, _, kind, body = message:match("^(%d)([AH])([A-Z]):(.+)$")
+    if ver == "1" and kind == "L" and body and ns.Sightings and ns.Sightings.RecordExternal then
+      local outlawId, mapS, tS, xS, yS = body:match("^([^;]+);([^;]+);([^;]+);([^;]*);([^;]*)$")
+      local mapID, t = fromB36(mapS), fromB36(tS)
+      local name, enemy = resolveOutlaw(outlawId)
+      if name and mapID and t then
+        return ns.Sightings.RecordExternal(name, {
+          t = t, mapID = mapID, x = decodeHHCoord(xS), y = decodeHHCoord(yS),
+          by = ns.Util.SafeName(sender) or "HeadHunter",
+          class = enemy and enemy.class, level = enemy and enemy.level,
+          race = enemy and enemy.race, guild = enemy and enemy.guild,
+          guid = enemy and enemy.guid, source = "HeadHunter",
+        })
+      end
+      return false
+    end
+  end
   local list = A.Decode(message, sender)
   if not list then return false end
   local count = 0

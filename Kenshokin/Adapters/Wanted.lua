@@ -176,6 +176,7 @@ function A.SendSighting(target, record)
     n = target.name,
     c = target.class,
     l = target.level,
+    r = target.race,
     u = target.guild,
     z = record.zoneName,
     m = record.mapID,
@@ -299,10 +300,15 @@ function A.Init()
   if not A.listeningBounty and ns.Events and ns.Events.On then
     A.listeningBounty = true
     ns.Events.On("BOUNTY_CHANGED", function(report)
-      if A._importing or type(report) ~= "table" or not report.targetName then return end
+      local targetName = type(report) == "table" and (report.target or report.targetName)
+      if A._importing or not targetName then return end
       A._importing = true
-      pcall(A.ImportPlayer, report.targetName)
-      pcall(A.TrackTarget, report.targetName)
+      pcall(A.ImportPlayer, targetName)
+      local target = report.targetKey and ns.Targets and ns.Targets.Get and ns.Targets.Get(report.targetKey)
+      pcall(A.TrackTarget, targetName, target and target.guid, target)
+      if target and target.guid and type(target.lastSighting) == "table" then
+        pcall(A.SendSighting, target, target.lastSighting)
+      end
       A._importing = false
     end)
   end

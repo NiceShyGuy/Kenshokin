@@ -27,6 +27,7 @@ function M.Refresh()
     local marker = ns.Pins.Place(parent, cell)
     if marker then provider.markers[#provider.markers + 1] = marker end
   end
+  if ns.Pins.Spread then ns.Pins.Spread(parent, provider) end
 end
 
 function M.Init()

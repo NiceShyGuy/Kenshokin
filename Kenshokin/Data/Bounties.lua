@@ -113,6 +113,7 @@ function B.Post(target, reward, note, origin, originRef, verified, duration)
   report.payoutObligation = obligation(report)
   local saved = save(report)
   if ns.Transport then ns.Transport.Send("BOUNTY", bountyFields(saved)) end
+  if ns.Sightings and ns.Sightings.PushTarget then ns.Sightings.PushTarget(saved.targetKey) end
   return saved
 end
 
@@ -324,6 +325,173 @@ function B.NoteSource(origin, originRef, sourceState, verified)
   recalc(report.targetKey)
   ns.Events.Emit("BOUNTY_CHANGED", report)
   return true
+end
+
+local function normExtCoord(v)
+  local n = tonumber(v)
+  if not n or n < 0 then return nil end
+  if n > 1 then n = n / 100 end
+  if n < 0 or n > 1 then return nil end
+  return n
+end
+
+local function cleanOpt(v, maxLen)
+  if type(v) ~= "string" or v == "" or v == "-" then return nil end
+  return ns.Util.Sanitize(v, maxLen or 64)
+end
+
+local broadcastExternalSent = {}
+
+function B.BroadcastExternal(report)
+  if type(report) ~= "table" or not report.target or not ns.Transport or not ns.Transport.Send then return false end
+  if report.id and broadcastExternalSent[report.id] then return false end
+  if report.id then broadcastExternalSent[report.id] = true end
+  local target = ns.Targets and ns.Targets.Get and ns.Targets.Get(report.targetKey)
+  local s = target and target.lastSighting
+  local reward = report.reward or {}
+  local dur = 30
+  if tonumber(report.sourceExpires) and tonumber(report.created) then
+    local days = math.floor((report.sourceExpires - report.created) / DAY + 0.5)
+    if days == 7 or days == 14 or days == 30 then dur = days end
+  end
+  local fields = {
+    report.target,
+    report.poster or "Unknown",
+    report.origin or "external",
+    reward.kind or "none",
+    tonumber(reward.amount) or 0,
+    tonumber(reward.itemID) or 0,
+    tonumber(reward.count) or 0,
+    cleanOpt(report.note, 60) or "-",
+    dur,
+    (type(s) == "table" and cleanOpt(s.zoneName, 80)) or "-",
+    (type(s) == "table" and tonumber(s.mapID)) or 0,
+    (type(s) == "table" and s.x ~= nil) and string.format("%.4f", tonumber(s.x) or 0) or "-",
+    (type(s) == "table" and s.y ~= nil) and string.format("%.4f", tonumber(s.y) or 0) or "-",
+    (type(s) == "table" and cleanOpt(s.layer, 32)) or "-",
+    (target and cleanOpt(target.class, 24)) or "-",
+    (target and tonumber(target.level)) or 0,
+    (target and cleanOpt(target.race, 32)) or "-",
+    (target and cleanOpt(target.guild, 48)) or "-",
+    (target and type(target.guid) == "string" and target.guid:find("^Player%-")) and target.guid or "-",
+    tonumber(report.created) or ns.Util.Now(),
+  }
+  ns.Transport.Send("EXT_POST", fields)
+  return true
+end
+
+function B.ImportExternalPost(fields, sender)
+  if type(fields) ~= "table" or #fields < 20 then return false end
+  local target = ns.Util.SafeName(fields[1])
+  if not target then return false end
+  local poster = ns.Util.SafeName(fields[2] ~= "-" and fields[2] or nil) or ns.Util.SafeName(sender) or "External"
+  local source = cleanOpt(fields[3], 32)
+  source = source and source:lower() or "external"
+  local kind = (fields[4] == "gold" or fields[4] == "item" or fields[4] == "none") and fields[4] or "none"
+  local amount = math.max(0, math.floor(tonumber(fields[5]) or 0))
+  local itemID = math.max(0, math.floor(tonumber(fields[6]) or 0))
+  local count = math.max(0, math.floor(tonumber(fields[7]) or 0))
+  if kind == "gold" and amount == 0 then kind = "none" end
+  if kind == "item" and (itemID == 0 or count == 0) then kind = "none" end
+  local reward = validReward({ kind = kind, amount = amount, itemID = itemID > 0 and itemID or nil, count = count > 0 and count or nil })
+  if not reward then return false end
+  local note = cleanOpt(fields[8], 60) or ""
+  local dur = tonumber(fields[9])
+  dur = (dur == 7 or dur == 14 or dur == 30) and dur or 30
+  local zone = cleanOpt(fields[10], 80)
+  local mapID = tonumber(fields[11])
+  if mapID and mapID <= 0 then mapID = nil end
+  local x, y = normExtCoord(fields[12]), normExtCoord(fields[13])
+  local layer = cleanOpt(fields[14], 32)
+  local class = cleanOpt(fields[15], 24)
+  local level = tonumber(fields[16])
+  if level and level <= 0 then level = nil end
+  local race = cleanOpt(fields[17], 32)
+  local guild = cleanOpt(fields[18], 48)
+  local guid = (type(fields[19]) == "string" and fields[19]:find("^Player%-")) and fields[19] or nil
+  local now = ns.Util.Now()
+  local t = tonumber(fields[20])
+  if not t or t <= 0 or t > now + 300 then t = now end
+  local isSelf = sender and ns.Util.SameCharacter(sender, ns.Util.PlayerName()) or false
+  local originRef = poster .. "-" .. target .. "-" .. t
+  local ok = B.Import({
+    target = target,
+    poster = poster,
+    origin = source,
+    originRef = originRef,
+    reward = reward,
+    note = note,
+    created = t,
+    sourceExpires = t + dur * DAY,
+    expires = t + 30 * DAY,
+    verified = isSelf,
+    passive = not isSelf,
+    sourceSender = sender,
+  })
+  if not ok then return false end
+  if ns.Targets and ns.Targets.Touch then
+    ns.Targets.Touch(target, { class = class, level = level, race = race, guild = guild, zone = zone, guid = guid })
+  end
+  if (zone or mapID or x or y or layer) and ns.Sightings and ns.Sightings.RecordExternal then
+    ns.Sightings.RecordExternal(target, {
+      t = t, zoneName = zone, mapID = mapID, x = x, y = y, layer = layer,
+      by = poster, class = class, level = level, race = race, guild = guild, guid = guid, source = source,
+    })
+  end
+  return ns.DB.Get().reports[source .. ":" .. originRef] or true
+end
+
+_G.KenshokinAPI = _G.KenshokinAPI or {}
+function _G.KenshokinAPI.PostBounty(data)
+  if type(data) ~= "table" then return nil end
+  local target = ns.Util.SafeName(data.target)
+  if not target then return nil end
+  local poster = ns.Util.SafeName(data.poster) or ns.Util.PlayerName()
+  local source = cleanOpt(data.source or data.origin, 32)
+  source = source and source:lower() or "external"
+  local reward = data.reward
+  if type(reward) ~= "table" then
+    local copper = tonumber(data.amount) or 0
+    if copper == 0 and (data.gold or data.silver or data.copper) then
+      copper = math.floor((tonumber(data.gold) or 0) * 10000 + (tonumber(data.silver) or 0) * 100 + (tonumber(data.copper) or 0))
+    end
+    if data.itemID and (tonumber(data.count) or 1) > 0 then
+      reward = { kind = "item", itemID = tonumber(data.itemID), count = tonumber(data.count) or 1, amount = 0 }
+    elseif copper > 0 then
+      reward = { kind = "gold", amount = math.floor(copper) }
+    else
+      reward = { kind = "none", amount = 0 }
+    end
+  end
+  local now = ns.Util.Now()
+  local t = tonumber(data.t or data.seenAt) or now
+  local fields = {
+    target,
+    poster,
+    source,
+    reward.kind or "none",
+    tonumber(reward.amount) or 0,
+    tonumber(reward.itemID) or 0,
+    tonumber(reward.count) or 0,
+    cleanOpt(data.note, 60) or "-",
+    tonumber(data.duration or data.days) or 30,
+    cleanOpt(data.zone or data.zoneName, 80) or "-",
+    tonumber(data.mapID) or 0,
+    data.x ~= nil and tostring(data.x) or "-",
+    data.y ~= nil and tostring(data.y) or "-",
+    cleanOpt(data.layer, 32) or "-",
+    cleanOpt(data.class, 24) or "-",
+    tonumber(data.level) or 0,
+    cleanOpt(data.race, 32) or "-",
+    cleanOpt(data.guild, 48) or "-",
+    (type(data.guid) == "string" and data.guid:find("^Player%-")) and data.guid or "-",
+    t,
+  }
+  local report = B.ImportExternalPost(fields, ns.Util.PlayerName())
+  if report and ns.Transport and ns.Transport.Send then
+    ns.Transport.Send("EXT_POST", fields)
+  end
+  return report
 end
 
 function B.Fields(report) return bountyFields(report) end

@@ -119,3 +119,12 @@ function U.Hash(text)
   end
   return string.format("%08x", hash)
 end
+
+function U.Print(msg)
+  local text = "|cffd4af37Kenshokin|r: " .. tostring(msg or "")
+  if _G.DEFAULT_CHAT_FRAME and type(_G.DEFAULT_CHAT_FRAME.AddMessage) == "function" then
+    _G.DEFAULT_CHAT_FRAME:AddMessage(text)
+  elseif type(_G.print) == "function" then
+    _G.print(text)
+  end
+end
