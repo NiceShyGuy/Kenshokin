@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="imgs/Kenshokin.png" width="128" height="128" alt="Kenshokin icon">
+  <img src="imgs/Kenshokin.png" width="256" height="256" alt="Kenshokin icon">
 </p>
 
 # Kenshokin ( Bounty / Wanted )
