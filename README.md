@@ -2,7 +2,7 @@
   <img src="imgs/Kenshokin.png" width="256" height="256" alt="Kenshokin icon">
 </p>
 
-# Kenshokin ( Bounty / Wanted )
+# Kenshokin ( Bounty / Wanted ) Addon for World of Warcraft Forever
 
 | <img src="imgs/Screenshot1.png" height="200" alt="Kenshokin Bounty Board"> | <img src="imgs/Screenshot2.png" height="200" alt="Kenshokin map heat pins"> |
 |:---:|:---:|
