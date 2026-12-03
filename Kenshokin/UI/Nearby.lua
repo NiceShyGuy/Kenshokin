@@ -257,8 +257,12 @@ local function scanUnit(unit)
     if not prev or not prev.targetingMe or (now - (prev.warnedAt or 0)) >= 10 then
       entry.warnedAt = now
       local s = ns.DB.Get() and ns.DB.Get().settings
-      if s and s.sound ~= false and PlaySound then
-        pcall(PlaySound, 8959)
+      if s and s.sound ~= false then
+        if ns.SettingsUI and ns.SettingsUI.PlayAlertSound then
+          ns.SettingsUI.PlayAlertSound()
+        elseif PlaySound then
+          pcall(PlaySound, 8959)
+        end
       end
     end
   elseif lastTargetingName == name then

@@ -151,29 +151,30 @@ function L.NoteLayer(id, zone, source, sender, ts)
   local t = tonumber(ts) or now
   if now - t > L.LAYER_TTL then return nil end
   local z = (type(zone) == "string" and zone ~= "" and zone ~= "-") and zone or zoneText() or "Unknown"
-  local k = z .. "|" .. tostring(L.Key(clean))
-  local entry = L.known[k]
+  local lk = tostring(L.Key(clean))
+  local myKey = ns.Util and ns.Util.PlayerKey and ns.Util.PlayerKey() or nil
+  local sk = (sender and ns.Util and ns.Util.NameKey) and ns.Util.NameKey(sender) or nil
+  if sk then
+    for otherKey, other in pairs(L.known) do
+      if otherKey ~= lk and type(other) == "table" and type(other.peers) == "table" then
+        other.peers[sk] = nil
+      end
+    end
+  end
+  local entry = L.known[lk]
   if not entry or t >= (entry.last or 0) then
     local peers = entry and entry.peers or {}
-    entry = { id = clean, key = L.Key(clean), zone = z, last = t, source = source or "local", peers = peers }
-    L.known[k] = entry
+    entry = { id = clean, key = lk, zone = z, last = t, source = source or "local", peers = peers }
+    L.known[lk] = entry
   end
-  if sender and ns.Util and ns.Util.NameKey then
-    local sk = ns.Util.NameKey(sender)
-    if sk then entry.peers[sk] = now end
+  if sk and sk ~= myKey then
+    entry.peers[sk] = now
   end
   return entry
 end
 
 function L.ImportLayerSwap()
-  local db = _G.LayerSwapDB
-  if type(db) ~= "table" or type(db.layers) ~= "table" then return end
-  local now = ns.Util and ns.Util.Now and ns.Util.Now() or time()
-  for id, info in pairs(db.layers) do
-    if type(info) == "table" and tonumber(info.last) and now - info.last <= L.LAYER_TTL then
-      L.NoteLayer(id, info.zone, "layerswap", nil, info.last)
-    end
-  end
+  -- Do not import historical LayerSwapDB.layers with no active Kenshokin peer.
 end
 
 function L.CurrentID()
@@ -217,8 +218,8 @@ function L.CurrentID()
 end
 
 function L.KnownLayers(zoneFilter)
-  L.ImportLayerSwap()
   local curID, curZone = L.CurrentID()
+  local myKey = ns.Util and ns.Util.PlayerKey and ns.Util.PlayerKey() or nil
   local now = ns.Util and ns.Util.Now and ns.Util.Now() or time()
   local out = {}
   for k, entry in pairs(L.known) do
@@ -226,12 +227,14 @@ function L.KnownLayers(zoneFilter)
       L.known[k] = nil
     else
       for pk, pt in pairs(entry.peers or {}) do
-        if now - pt > L.LAYER_TTL then entry.peers[pk] = nil end
+        if pk == myKey or now - pt > L.LAYER_TTL then entry.peers[pk] = nil end
       end
-      if not zoneFilter or entry.zone == zoneFilter then
-        local peerCount = 0
-        for _ in pairs(entry.peers or {}) do peerCount = peerCount + 1 end
-        local isCurrent = curID ~= nil and L.Same(curID, entry.id) and (not curZone or not entry.zone or entry.zone == curZone)
+      local peerCount = 0
+      for _ in pairs(entry.peers or {}) do peerCount = peerCount + 1 end
+      local isCurrent = curID ~= nil and L.Same(curID, entry.id)
+      if not isCurrent and peerCount == 0 then
+        L.known[k] = nil
+      elseif not zoneFilter or entry.zone == zoneFilter then
         out[#out + 1] = {
           id = entry.id,
           key = entry.key,
@@ -294,7 +297,7 @@ function L.RequestSwap(targetLayerID, targetZone)
   local clean = validLayerID(targetLayerID)
   if not clean then return false, "Invalid layer." end
   local curID, curZone = L.CurrentID()
-  if curID and L.Same(curID, clean) and (not targetZone or not curZone or targetZone == curZone) then
+  if curID and L.Same(curID, clean) then
     return false, "Already on that layer."
   end
   if IsInGroup and IsInGroup() and not L.pendingSwap then
@@ -354,17 +357,19 @@ function L.Init()
   if L.frame then return end
   L.frame = CreateFrame("Frame")
   L.frame:RegisterEvent("PLAYER_ENTERING_WORLD")
+  L.frame:RegisterEvent("ZONE_CHANGED_NEW_AREA")
   L.frame:RegisterEvent("PLAYER_TARGET_CHANGED")
   L.frame:RegisterEvent("UPDATE_MOUSEOVER_UNIT")
   L.frame:RegisterEvent("NAME_PLATE_UNIT_ADDED")
   L.frame:RegisterEvent("PARTY_INVITE_REQUEST")
   L.frame:RegisterEvent("GROUP_ROSTER_UPDATE")
-  if L.frame.RegisterEvent then pcall(L.frame.RegisterEvent, L.frame, "SHARD_TRANSFER") end
+  pcall(L.frame.RegisterEvent, L.frame, "SHARD_TRANSFER")
   L.frame:SetScript("OnEvent", function(_, event, arg1)
     if event == "SHARD_TRANSFER" then
       L.MarkTransfer()
       if L.pendingSwap and L.pendingSwap.joinedAt then completePendingSwap() end
-    elseif event == "PLAYER_ENTERING_WORLD" then
+      L.BroadcastCurrent(true)
+    elseif event == "PLAYER_ENTERING_WORLD" or event == "ZONE_CHANGED_NEW_AREA" then
       seen = {}
       L.Observe("target")
       L.Observe("mouseover")
@@ -397,23 +402,28 @@ function L.Init()
       local p = L.pendingSwap
       if p and p.joinedAt and IsInGroup and IsInGroup() then
         local curID = L.CurrentID()
-        if (curID and L.Same(curID, p.targetLayer)) or (GetTime() - p.joinedAt >= 4) then
+        if curID and L.Same(curID, p.targetLayer) then
           completePendingSwap()
         end
       end
     end
   end)
-  local tick = 0
+  local tick, broadcastTick = 0, 0
   L.frame:SetScript("OnUpdate", function(_, elapsed)
     tick = tick + elapsed
     if tick < 1 then return end
     tick = 0
+    broadcastTick = broadcastTick + 1
+    if broadcastTick >= 60 then
+      broadcastTick = 0
+      L.BroadcastCurrent()
+    end
     local now = GetTime()
     local p = L.pendingSwap
     if p then
       if p.joinedAt and IsInGroup and IsInGroup() then
         local curID = L.CurrentID()
-        if (curID and L.Same(curID, p.targetLayer)) or (now - p.joinedAt >= 4) then
+        if (curID and L.Same(curID, p.targetLayer)) or (now - p.joinedAt >= 12) then
           completePendingSwap()
         end
       elseif not p.joinedAt and now - p.requestedAt > 30 then
@@ -421,7 +431,7 @@ function L.Init()
       end
     end
     for gk, guest in pairs(L.hostedGuests) do
-      if now - (guest.invitedAt or 0) > 10 then
+      if now - (guest.invitedAt or 0) > 15 then
         if IsInGroup and IsInGroup() and UnitIsGroupLeader and UnitIsGroupLeader("player") then
           local uninvite = (C_PartyInfo and C_PartyInfo.UninviteUnit) or UninviteUnit
           if type(uninvite) == "function" then pcall(uninvite, guest.name) end
@@ -444,9 +454,8 @@ function L.Init()
       if InCombatLockdown and InCombatLockdown() then return end
       if IsInInstance and IsInInstance() then return end
       if IsInGroup and IsInGroup() and not (UnitIsGroupLeader and UnitIsGroupLeader("player")) then return end
-      local curID, curZone = L.CurrentID()
+      local curID = L.CurrentID()
       if not curID or not L.Same(curID, reqLayer) then return end
-      if reqZone and reqZone ~= "-" and curZone and reqZone ~= curZone then return end
       local rk = ns.Util.NameKey(requester) or requester
       local prev = L.hostedGuests[rk]
       local now = GetTime()

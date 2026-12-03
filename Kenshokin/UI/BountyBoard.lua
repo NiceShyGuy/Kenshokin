@@ -14,6 +14,8 @@ local function visible(report, filters)
   if filters.reward == "none" and report.reward and report.reward.kind ~= "none" then return false end
   if filters.trust == "verified" and report.verified ~= true then return false end
   if filters.trust == "unverified" and report.verified == true then return false end
+  local targetObj = ns.Targets and ns.Targets.Get and ns.Targets.Get(report.targetKey)
+  if ns.Util and ns.Util.IsEnemyTarget and not ns.Util.IsEnemyTarget(targetObj, report) then return false end
   local query = tostring(filters.query or ""):lower()
   if query ~= "" then
     local zone, guild = "", report.guild or ""
@@ -28,6 +30,47 @@ local function visible(report, filters)
     if not blob:lower():find(query, 1, true) then return false end
   end
   return true
+end
+
+local function playerPos()
+  if not C_Map or type(C_Map.GetBestMapForUnit) ~= "function" then return nil end
+  local ok, mapID = pcall(C_Map.GetBestMapForUnit, "player")
+  if not ok or not mapID then return nil end
+  local zone = type(GetRealZoneText) == "function" and GetRealZoneText() or nil
+  if type(C_Map.GetPlayerMapPosition) ~= "function" then return mapID, nil, nil, zone end
+  local posOK, position = pcall(C_Map.GetPlayerMapPosition, mapID, "player")
+  if not posOK or not position or type(position.GetXY) ~= "function" then return mapID, nil, nil, zone end
+  local xyOK, x, y = pcall(position.GetXY, position)
+  if not xyOK then return mapID, nil, nil, zone end
+  return mapID, tonumber(x), tonumber(y), zone
+end
+
+local function targetSeenTime(targetKey)
+  local target = ns.Targets and ns.Targets.Get and ns.Targets.Get(targetKey)
+  local s = target and target.lastSighting
+  return (type(s) == "table" and tonumber(s.t)) or 0
+end
+
+local function targetDistRank(targetKey, pMap, px, py, pZone)
+  local target = ns.Targets and ns.Targets.Get and ns.Targets.Get(targetKey)
+  local s = target and target.lastSighting
+  if type(s) ~= "table" then return 3, math.huge end
+  local smap = tonumber(s.mapID)
+  if pMap and smap and smap == pMap then
+    if px and py and type(s.x) == "number" and type(s.y) == "number" then
+      local dx, dy = s.x - px, s.y - py
+      return 0, dx * dx + dy * dy
+    end
+    return 1, 0
+  end
+  local szone = s.zoneName or s.zone or (target and target.zone)
+  if pZone and pZone ~= "" and szone and szone == pZone then
+    return 1, 0
+  end
+  if smap or (szone and szone ~= "") then
+    return 2, math.huge
+  end
+  return 3, math.huge
 end
 
 function ns.BountyBoard.Rows(sortBy, filters)
@@ -60,15 +103,58 @@ function ns.BountyBoard.Rows(sortBy, filters)
       row.trust = ns.Theme.Trust(report)
     end
   end
+  local pMap, px, py, pZone
+  if sortBy == "nearest" then pMap, px, py, pZone = playerPos() end
   local out = {}
   for _, row in pairs(totals) do
     if #row.reports > 0 then
       table.sort(row.reports, function(a, b) return (tonumber(a.created) or 0) > (tonumber(b.created) or 0) end)
       local goldOK = not filters or not filters.minGold or filters.minGold <= 0 or row.gold >= filters.minGold
-      if goldOK and (not filters or not filters.minBeri or row.beri >= filters.minBeri) then out[#out + 1] = row end
+      if goldOK and (not filters or not filters.minBeri or row.beri >= filters.minBeri) then
+        if sortBy == "seen" then
+          row._seenAt = targetSeenTime(row.targetKey)
+        elseif sortBy == "nearest" then
+          row._distTier, row._dist2 = targetDistRank(row.targetKey, pMap, px, py, pZone)
+          row._seenAt = targetSeenTime(row.targetKey)
+        elseif sortBy == "difficulty" then
+          local t = ns.Targets and ns.Targets.Get and ns.Targets.Get(row.targetKey)
+          local lv = t and tonumber(t.level)
+          row._level = (lv and lv > 0) and lv or nil
+        elseif sortBy == "guild" then
+          local t = ns.Targets and ns.Targets.Get and ns.Targets.Get(row.targetKey)
+          local g = t and type(t.guild) == "string" and t.guild ~= "" and t.guild or nil
+          row._guild = g and g:lower() or nil
+        end
+        out[#out + 1] = row
+      end
     end
   end
   table.sort(out, function(a, b)
+    if sortBy == "seen" then
+      if (a._seenAt or 0) ~= (b._seenAt or 0) then
+        return (a._seenAt or 0) > (b._seenAt or 0)
+      end
+    elseif sortBy == "nearest" then
+      if (a._distTier or 3) ~= (b._distTier or 3) then
+        return (a._distTier or 3) < (b._distTier or 3)
+      end
+      if (a._dist2 or math.huge) ~= (b._dist2 or math.huge) then
+        return (a._dist2 or math.huge) < (b._dist2 or math.huge)
+      end
+      if (a._seenAt or 0) ~= (b._seenAt or 0) then
+        return (a._seenAt or 0) > (b._seenAt or 0)
+      end
+    elseif sortBy == "difficulty" then
+      local al, bl = a._level or math.huge, b._level or math.huge
+      if al ~= bl then return al < bl end
+    elseif sortBy == "guild" then
+      if (a._guild ~= nil) ~= (b._guild ~= nil) then
+        return a._guild ~= nil
+      end
+      if a._guild and b._guild and a._guild ~= b._guild then
+        return a._guild < b._guild
+      end
+    end
     local av = sortBy == "gold" and (a.statedGold or a.gold or 0) or a.beri
     local bv = sortBy == "gold" and (b.statedGold or b.gold or 0) or b.beri
     if av == bv then

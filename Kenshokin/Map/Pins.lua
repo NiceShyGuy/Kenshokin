@@ -89,7 +89,14 @@ local function onPinEnter(self)
     GameTooltip:AddLine("<" .. tostring(info.guild) .. ">", 0.72, 0.78, 0.85)
   end
   local desc = {}
-  if info.level and info.level > 0 then desc[#desc + 1] = "Level " .. tostring(info.level) end
+  if info.level and info.level > 0 then
+    if ns.Theme and ns.Theme.DifficultyColor then
+      local lr, lg, lb = ns.Theme.DifficultyColor(info.level)
+      desc[#desc + 1] = string.format("|cff%02x%02x%02xLevel %d|r", math.floor(lr * 255 + 0.5), math.floor(lg * 255 + 0.5), math.floor(lb * 255 + 0.5), info.level)
+    else
+      desc[#desc + 1] = "Level " .. tostring(info.level)
+    end
+  end
   local rLbl = raceLabel(info.race)
   if rLbl and rLbl ~= "" then desc[#desc + 1] = rLbl end
   local cl = classLabel(info.class or cell.class)
@@ -184,13 +191,15 @@ local function canvasScale(parent)
       or 1
     local ok, eff = pcall(parent.GetEffectiveScale, parent)
     if ok and type(eff) == "number" and eff > 0 and base > 0 then
-      return eff / base
+      return math.max(0.2, math.min(4, eff / base))
     end
   end
   local sc = _G.WorldMapFrame and _G.WorldMapFrame.ScrollContainer
   if sc and type(sc.GetCanvasScale) == "function" then
     local ok, s = pcall(sc.GetCanvasScale, sc)
-    if ok and type(s) == "number" and s > 0 then return s end
+    if ok and type(s) == "number" and s > 0 then
+      return math.max(0.2, math.min(4, s))
+    end
   end
   return 1
 end
@@ -199,12 +208,15 @@ function P.Spread(parent, provider)
   if not parent or not provider or not provider.markers then return end
   local width = parent.GetWidth and parent:GetWidth() or 0
   local height = parent.GetHeight and parent:GetHeight() or 0
-  if width <= 0 or height <= 0 then return end
+  if width <= 1 or height <= 1 then
+    for _, marker in ipairs(provider.markers) do marker:Hide() end
+    return
+  end
   local scale = canvasScale(parent)
   provider._lastScale = scale
   local active = {}
   for _, marker in ipairs(provider.markers) do
-    if marker:IsShown() and marker._x and marker._y then
+    if marker._placed and marker._x and marker._y then
       active[#active + 1] = {
         m = marker,
         px = marker._x * width * scale,
@@ -234,6 +246,7 @@ function P.Spread(parent, provider)
         it.m:SetScale(1 / scale)
         it.m:ClearAllPoints()
         it.m:SetPoint("CENTER", parent, "TOPLEFT", it.px, it.py)
+        it.m:Show()
       else
         table.sort(group, function(a, b) return a.k < b.k end)
         local cx, cy = 0, 0
@@ -253,6 +266,7 @@ function P.Spread(parent, provider)
           it.m:SetScale(1 / scale)
           it.m:ClearAllPoints()
           it.m:SetPoint("CENTER", parent, "TOPLEFT", cx + ox, cy + oy)
+          it.m:Show()
         end
       end
     end
@@ -313,19 +327,18 @@ end
 
 function P.Place(parent, cell)
   if not parent or not cell or cell.x < 0 or cell.x > 1 or cell.y < 0 or cell.y > 1 then return nil end
+  local width, height = parent:GetWidth(), parent:GetHeight()
+  if not width or width <= 1 or not height or height <= 1 then return nil end
   local marker = CreateFrame("Frame", nil, parent)
-  local scale = canvasScale(parent)
-  marker:SetScale(1 / scale)
+  marker:Hide()
+  marker:SetScale(0.01)
   local baseLvl = parent.GetFrameLevel and parent:GetFrameLevel() or 1
   styleMarker(marker, cell, baseLvl, false)
   marker.cell = cell
   marker._x = cell.x
   marker._y = cell.y
+  marker._placed = true
   setupMarker(marker)
-  local width, height = parent:GetWidth(), parent:GetHeight()
-  if not width or width <= 0 then return nil end
-  marker:SetPoint("CENTER", parent, "TOPLEFT", cell.x * width * scale, -cell.y * height * scale)
-  marker:Show()
   return marker
 end
 
@@ -334,32 +347,34 @@ function P.Sync(parent, provider, points)
   provider.markers = provider.markers or {}
   local width = parent and parent.GetWidth and parent:GetWidth() or 0
   local height = parent and parent.GetHeight and parent:GetHeight() or 0
-  local scale = canvasScale(parent)
   local used = 0
   for _, cell in ipairs(points or {}) do
     local x, y = tonumber(cell.x), tonumber(cell.y)
-    if parent and x and y and x >= 0 and x <= 1 and y >= 0 and y <= 1 and width > 0 then
+    if parent and x and y and x >= 0 and x <= 1 and y >= 0 and y <= 1 and width > 1 and height > 1 then
       used = used + 1
       local marker = provider.markers[used]
       if not marker then
         marker = CreateFrame("Frame", nil, parent)
+        marker:Hide()
+        marker:SetScale(0.01)
         setupMarker(marker)
         provider.markers[used] = marker
+      else
+        marker:Hide()
       end
       marker.cell = cell
       marker._x = x
       marker._y = y
+      marker._placed = true
       marker:SetParent(parent)
       local baseLvl = parent.GetFrameLevel and parent:GetFrameLevel() or 1
-      marker:ClearAllPoints()
-      marker:SetScale(1 / scale)
       styleMarker(marker, cell, baseLvl, true)
-      marker:SetPoint("CENTER", parent, "TOPLEFT", x * width * scale, -y * height * scale)
-      marker:Show()
     end
   end
-  provider._lastScale = scale
-  for index = used + 1, #provider.markers do provider.markers[index]:Hide() end
+  for index = used + 1, #provider.markers do
+    provider.markers[index]._placed = false
+    provider.markers[index]:Hide()
+  end
   P.Spread(parent, provider)
 end
 

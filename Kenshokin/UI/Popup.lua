@@ -54,7 +54,13 @@ end
 
 local function playCue()
   local settings = ns.DB.Get() and ns.DB.Get().settings or {}
-  if settings.sound and PlaySound then pcall(PlaySound, 8959) end
+  if settings.sound then
+    if ns.SettingsUI and ns.SettingsUI.PlayAlertSound then
+      ns.SettingsUI.PlayAlertSound()
+    elseif PlaySound then
+      pcall(PlaySound, 8959)
+    end
+  end
   if settings.flash and UIFrameFlash then pcall(UIFrameFlash, frame, 0.2, 0.2, 0.6, false, 0, 0) end
 end
 

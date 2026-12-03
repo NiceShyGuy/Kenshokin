@@ -2,6 +2,15 @@
 
 ## 0.1.0
 
+- Added a 60-second background refresh ticker that polls `WantedDeadOrDead`, `HeadHunter`, and `BankaiHub` and repaints the Bounty Board (`Last seen` ages, open state, detail bar) without opening the Board tab.
+- Replaced the cycling sort button with a dropdown offering **Beri**, **Gold**, **Last Seen**, **Nearest**, **Difficulty**, and **Guild**, and added Up/Down arrow navigation through Board rows from the keyboard.
+- Showed difficulty-colored levels (`GetQuestDifficultyColor`) before each Board row target and in selected detail text and pin tooltips, and sorted `Sort: Difficulty` from lowest to highest known level.
+- Displayed `<Guild>` in Board rows, selected detail text, and pin tooltips; collected guild names from Kenshokin sightings and posts plus `WantedDeadOrDead`/`HeadHunter` saved data on load/reload, and forwarded guild data to companions that support it.
+- Restricted the Board and heat map to opposite-faction targets, and blocked outbound `SIGHTING`/`EXT_POST`/companion pushes for same-faction targets.
+- Fixed known-layer list to show only the current layer plus layers with other active Kenshokin users, ignoring historical `LayerSwapDB.layers`, excluding yourself from peers, and dropping users who moved to another layer.
+- Based sighting timestamps on `WantedDeadOrDead` `ownSeen` instead of `lastSeen`, merged same-reporter same-spot sightings within 30 seconds in place, and bumped SavedVariables to schema `7` to deduplicate older `WantedDeadOrDead` sightings on reload.
+- Reconciled open bounties against companion state on load, reload, and live events for `WantedDeadOrDead` (`OpenIterator`, claim/withdraw/payment), `HeadHunter` (`bountyPay`, `until`, `Bounties:IsActive`), and `BankaiHub` (`del`, `paid`, `claims`, expiry, claim messages), closing stale Board rows automatically.
+- Added an alert sound dropdown and **Play** preview button in **Settings**, and added `ShortestPathForever` to `## OptionalDeps:` for Shift-click journey planning from map pins.
 - Rendered one heat map pin per target (`Heat.Aggregates` keyed by `targetKey`) with automatic pixel-space fan-out (`Pins.Spread`) so overlapping targets at the same zone/coords remain visible and independently clickable.
 - Highlighted the selected bounty's heat map pin with a gold ring and inner/outer black contrast borders, and made left-clicking any heat map pin open Kenshokin on **Board**, select the matching target, and scroll the list to it.
 - Added hover tooltips to all **Settings** checkboxes and buttons explaining each option and action.
@@ -50,22 +59,22 @@
 - Vendored `LibStub`, `CallbackHandler-1.0`, `LibDataBroker-1.1`, and `LibDBIcon-1.0`. The minimap button is a LibDataBroker launcher. If those libraries fail to register, the native button is used.
 - Nameplate and unit tooltips add a Kenshokin line with payable gold, Beri, and the layer label when that player has an open bounty. `Bindings.xml` binds a window toggle.
 - Presence messages include the local ban list. A trusted peer's bans mark that poster untrusted. `/kk ban list`, `/kk spy status`, and `/kk dispute <bountyID>` are available. `/kk phase0` prints local client facts. `docs/phase0.md` records that the two-client checks are still unmeasured.
-- A target's Beri is 100 for each poster who still has a live unclaimed bounty. The same poster’s later bounty adds nothing, and importing the same bounty again adds nothing. A kill banks that total and sets the score to 0.
-- The board filters by faction, source, state, reward, and minimum Beri. Each target row expands into one line per post. That poster’s 100 shows on their earliest open bounty.
+- A target's Beri is 100 for each poster who still has a live unclaimed bounty. The same poster's later bounty adds nothing, and importing the same bounty again adds nothing. A kill banks that total and sets the score to 0.
+- The board filters by faction, source, state, reward, and minimum Beri. Each target row expands into one line per post. That poster's 100 shows on their earliest open bounty.
 - OpenMap draws heat on the stitched canvas. A map point goes through `WorldFromMap`, then onto the current map with `MapFromWorld`. A cell that already has continent yards uses `CanvasFromWorldPos`. Blizzard pins stay off while the stitched view is up.
 - Vault import keeps a report's claim state and its original duration, capped at 30 days.
 - Saved variables bind `KenshokinDB` and `KenshokinCharDB`, mirrored to `KenshokinDB` and `KenshokinCharDB`. Schema 3 drops bad report rows, records whether older data loaded, and adds a `K2:` vault string.
 - Wire format is `1<A|H><TYPE>:` with `~` records, `;` fields, and base36 numbers. A channel line is `#KK ` plus that body, at most 255 characters. Addon messages are not used for Kenshokin's own records.
 - Bounties support gold, item, and no-reward posts, source expiry, and the states open, claimed, paid, expired, void, declined, and dispute. The same origin id updates in place and does not credit Beri twice.
-- A claim pays Beri only to that claim’s hunter. Other live reports on the target stay in the score. The ledger keeps 90 days.
+- A claim pays Beri only to that claim's hunter. Other live reports on the target stay in the score. The ledger keeps 90 days.
 - Transport limits: outbox 200, 30 s duplicates, presence every 10 minutes, 500 peers, 3 channel lines per click. Catch-up records wait in that same queue. Modules: `Net/Presence.lua`, `Net/Gossip.lua`, `Net/CatchUp.lua`.
 - Sightings from other players require presence, an open bounty, a fresh timestamp, and a sender who is not the target.
 - HeadHunter posters use reason index, copper, and base36 times. BankaiHub posts use `id, kind, author, time, target, reward, notes` and channel is joined only when BankaiHub is absent. Wanted guild chunks are not turned into bounties unless Wanted's own decoder is loaded.
 - `/kk` opens Board, Targets, Heat, Leaders, Bans, Addons, and Settings. The board can search, sort, claim, and copy a Discord block. The composer takes gold and a 7/14/30 day duration.
 - The bounty popup waits out combat, collapses repeat alerts for 60 seconds, and can track, copy, or open the board.
-- Layer words from this client’s creatures are private on build 71037 and newer. Heat pins refresh every 10 seconds and stay off instance maps.
+- Layer words from this client's creatures are private on build 71037 and newer. Heat pins refresh every 10 seconds and stay off instance maps.
 - Payment mail is filled only at an open mailbox. Sending mail does not mark a bounty paid. A verified reward left unpaid for 7 days is deleted and the poster is banned. Dispute pauses that clock.
-- Added a minimap launcher, MIT `LICENSE`, and static tests for banking, the vault, bad packets, and HeadHunter’s poster line.
+- Added a minimap launcher, MIT `LICENSE`, and static tests for banking, the vault, bad packets, and HeadHunter's poster line.
 - Not checked inside the WoW Forever client. `docs/phase0.md` lists each in-client question as unmeasured.
 - Created the user-facing README with title `Kenshokin ( Bounty / Wanted )`, support, Discord, and Ko-fi information.
 - Added the initial addon tree and TOC.

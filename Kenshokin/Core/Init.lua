@@ -17,6 +17,18 @@ local function pollAdapters()
   elseif ns.MapBlizzard and ns.MapBlizzard.Refresh then ns.MapBlizzard.Refresh() end
 end
 
+local REFRESH_EVERY = 60
+
+local function refreshTick()
+  pollAdapters()
+  if ns.MainWindow and ns.MainWindow.RefreshBounties then ns.MainWindow.RefreshBounties() end
+end
+
+local function startTicker()
+  if ns.refreshTicker or not (C_Timer and C_Timer.NewTicker) then return end
+  ns.refreshTicker = C_Timer.NewTicker(REFRESH_EVERY, refreshTick)
+end
+
 frame:SetScript("OnEvent", function(_, event, ...)
   if event == "ADDON_LOADED" and ... == addonName then
     ns.DB.Init()
@@ -33,6 +45,7 @@ frame:SetScript("OnEvent", function(_, event, ...)
     if ns.MinimapButton then ns.MinimapButton.Init() end
     if ns.Nearby then ns.Nearby.Init() end
     if ns.Tooltip then ns.Tooltip.Init() end
+    startTicker()
   elseif event == "ADDON_LOADED" then
     ns.Adapter.Refresh()
     if ... == "OpenMap" then ns.MapOpen.Init() end

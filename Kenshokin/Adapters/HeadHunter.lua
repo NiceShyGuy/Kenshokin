@@ -71,6 +71,9 @@ local lastSent = {}
 function A.SendSighting(targetName, mapID, t, x, y)
   if not C_ChatInfo or type(C_ChatInfo.SendAddonMessage) ~= "function" then return false end
   local safe = ns.Util.SafeName(targetName)
+  local tkey = safe and ns.Util and ns.Util.NameKey and ns.Util.NameKey(safe)
+  local target = tkey and ns.Targets and ns.Targets.Get and ns.Targets.Get(tkey)
+  if target and ns.Util and ns.Util.IsEnemyTarget and not ns.Util.IsEnemyTarget(target) then return false end
   mapID, t = tonumber(mapID), tonumber(t)
   if not safe or not mapID or not t then return false end
   local now = ns.Util.Now()
@@ -150,8 +153,9 @@ function A.OnMessage(message, sender)
   return count > 0
 end
 
-local function importPosters(posters, enemies, now)
+local function importPosters(posters, enemies, now, bountyPay, activeRefs)
   if type(posters) ~= "table" then return 0 end
+  local hh = _G.HeadHunter
   local count = 0
   for id, p in pairs(posters) do
     if type(p) == "table" and p.target and not tostring(p.target):find("^guid:") then
@@ -159,17 +163,41 @@ local function importPosters(posters, enemies, now)
       local untilT = tonumber(p["until"]) or (now + 7 * 86400)
       local created = tonumber(p.t) or now
       local rawTarget = p.target
-      if type(enemies) == "table" and type(enemies[rawTarget]) == "table" then
-        rawTarget = enemies[rawTarget].key or enemies[rawTarget].name or rawTarget
+      local enemyInfo = type(enemies) == "table" and (enemies[rawTarget] or enemies[tostring(rawTarget):lower()]) or nil
+      if type(enemyInfo) == "table" then
+        rawTarget = enemyInfo.key or enemyInfo.name or rawTarget
+      else
+        enemyInfo = nil
       end
       local target = ns.Util.SafeName(rawTarget)
+      if target and not enemyInfo and type(enemies) == "table" then
+        local e = enemies[target] or enemies[target:lower()]
+        if type(e) == "table" then enemyInfo = e end
+      end
+      if target and enemyInfo and ns.Targets and ns.Targets.Touch then
+        ns.Targets.Touch(target, {
+          class = enemyInfo.class,
+          level = tonumber(enemyInfo.level),
+          race = enemyInfo.race,
+          guild = enemyInfo.guild,
+          guid = enemyInfo.guid,
+        })
+      end
       local poster = ns.Util.SafeName(p.owner) or "HeadHunter"
-      if target and copper > 0 and copper <= 2147483647 and untilT > now and ns.Bounties then
+      local ref = tostring(id or (poster .. ":" .. (target or "") .. ":" .. created))
+      local paid = type(bountyPay) == "table" and bountyPay[id] ~= nil
+      local hhActive = true
+      if hh and hh.Bounties and type(hh.Bounties.IsActive) == "function" then
+        local okAct, resAct = pcall(hh.Bounties.IsActive, hh.Bounties, p, now)
+        if okAct then hhActive = resAct == true end
+      end
+      if target and copper > 0 and copper <= 2147483647 and untilT > now and not paid and hhActive and ns.Bounties then
+        if activeRefs then activeRefs[ref] = true end
         local ok = ns.Bounties.Import({
           target = target,
           poster = poster,
           origin = "headhunter",
-          originRef = tostring(id or (poster .. ":" .. target .. ":" .. created)),
+          originRef = ref,
           reward = { kind = "gold", amount = copper },
           note = (tonumber(p.reason) and REASONS[tonumber(p.reason)]) or "HeadHunter bounty",
           created = created,
@@ -179,6 +207,8 @@ local function importPosters(posters, enemies, now)
           passive = true,
         })
         if ok then count = count + 1 end
+      elseif ns.Bounties and ns.Bounties.NoteSource then
+        ns.Bounties.NoteSource("headhunter", ref, paid and "paid" or "void", true)
       end
     end
   end
@@ -240,16 +270,30 @@ function A.Init()
   local db = _G.HeadHunter_DB
   if type(db) ~= "table" then return false end
   local now = ns.Util.Now()
-  local count = importPosters(db.posters, db.enemies, now)
+  local activeRefs = {}
+  local count = importPosters(db.posters, db.enemies, now, db.bountyPay, activeRefs)
   importReports(db.reports)
   importHotspots(db.hotspots)
   if type(db.homes) == "table" then
     for _, home in pairs(db.homes) do
       if type(home) == "table" then
-        count = count + importPosters(home.posters, home.enemies, now)
+        count = count + importPosters(home.posters, home.enemies, now, home.bountyPay or db.bountyPay, activeRefs)
         importReports(home.reports)
         importHotspots(home.hotspots)
       end
+    end
+  end
+  local kdb = ns.DB and ns.DB.Get and ns.DB.Get()
+  if kdb and type(kdb.reports) == "table" and ns.Bounties and ns.Bounties.NoteSource then
+    local toClose = {}
+    for _, report in pairs(kdb.reports) do
+      if type(report) == "table" and report.origin == "headhunter" and report.state == "open"
+          and report.originRef and not activeRefs[tostring(report.originRef)] then
+        toClose[#toClose + 1] = report.originRef
+      end
+    end
+    for _, ref in ipairs(toClose) do
+      ns.Bounties.NoteSource("headhunter", ref, "void", true)
     end
   end
   return count > 0

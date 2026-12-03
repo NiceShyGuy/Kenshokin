@@ -7,7 +7,7 @@ local SV_ACCOUNT = "KenshokinDB"
 local SV_CHAR = "KenshokinCharDB"
 local LEGACY_ACCOUNT = "KenshokinDB"
 local LEGACY_CHAR = "KenshokinCharDB"
-local SCHEMA = 6
+local SCHEMA = 7
 local TABLES = {
   "bounties", "targets", "reports", "bans", "peers", "confirmedKills", "enemySightings",
   "sightings", "claims", "mailQueue", "knownGuilds", "stats", "assemblies",
@@ -37,7 +37,7 @@ end
 local function defaults(settings)
   local values = {
     unverified = "grey", popup = true, spyBridge = true, sync = true, sort = "beri",
-    guildSync = false, guildDiscovery = false, groupSync = true, sound = true, flash = true,
+    guildSync = false, guildDiscovery = false, groupSync = true, sound = true, soundID = 8959, flash = true,
     heatMap = true, mapWindow = "30d", bankaiChannel = true, bankaiLanes = true,
     shareSightings = true, privacyCoords = false, sawIntro = false, nearby = true, proofShots = true, disableWantedNearby = true,
   }
@@ -113,6 +113,29 @@ function D.Init()
           ev.claimedAt = nil
           ev.claimedBy = nil
         end
+      end
+    end
+  end
+  if prevSchema < 7 then
+    for tkey, target in pairs(db.targets) do
+      if type(target) == "table" and type(target.sightings) == "table" then
+        local cleaned = {}
+        for _, s in ipairs(target.sightings) do
+          if type(s) == "table" and tonumber(s.t) then
+            local prev = cleaned[#cleaned]
+            local sameSpot = prev and prev.mapID == s.mapID and prev.by == s.by
+              and math.abs((tonumber(prev.x) or -1) - (tonumber(s.x) or -1)) < 0.001
+              and math.abs((tonumber(prev.y) or -1) - (tonumber(s.y) or -1)) < 0.001
+            local closeTime = prev and prev.mapID == s.mapID and prev.by == s.by
+              and math.abs((tonumber(s.t) or 0) - (tonumber(prev.t) or 0)) < 30
+            if not (sameSpot and s.by == "WantedDeadOrDead") and not closeTime then
+              cleaned[#cleaned + 1] = s
+            end
+          end
+        end
+        target.sightings = cleaned
+        db.sightings[tkey] = cleaned
+        target.lastSighting = cleaned[#cleaned]
       end
     end
   end

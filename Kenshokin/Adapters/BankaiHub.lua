@@ -26,25 +26,46 @@ function A.ImportSavedVariables()
   local db = _G.BankaiHubDB
   if type(db) ~= "table" or type(db.posts) ~= "table" then return 0 end
   local count, now = 0, ns.Util.Now()
+  local openRefs = {}
   for id, post in pairs(db.posts) do
-    if type(post) == "table" and post.kind == "bounty" and not post.del then
-      local target, poster = ns.Util.SafeName(post[1]), ns.Util.SafeName(post.author)
-      local amount, created = moneyCopper(post[2]), tonumber(post.ts)
-      if target and amount and amount >= 0 and amount <= 2147480000 and created and created <= now + 300 and created + 30 * 86400 > now then
-        local paid = type(db.paid) == "table" and db.paid[id] ~= nil
-        local saved, inserted = nil, ns.Bounties.Import({
-          target = target, poster = poster or "BankaiHub", origin = "bankaihub", originRef = tostring(id),
-          reward = { kind = amount > 0 and "gold" or "none", amount = amount },
-          note = tostring(post[3] or ""):sub(1, 60), created = created, sourceExpires = created + 7 * 86400,
-          expires = created + 30 * 86400, verified = true, passive = false,
-        })
-        if inserted then
-          count = count + 1
-          saved = ns.DB.Get().reports["bankaihub:" .. tostring(id)]
-          if saved and ns.Bounties.BroadcastExternal then ns.Bounties.BroadcastExternal(saved) end
+    if type(post) == "table" and post.kind == "bounty" then
+      local paid = type(db.paid) == "table" and db.paid[id] ~= nil
+      local claimed = type(db.claims) == "table" and db.claims[id] ~= nil
+      local created = tonumber(post.ts)
+      local expired = not created or (now - created >= 7 * 86400)
+      if not post.del and not paid and not claimed and not expired then
+        local target, poster = ns.Util.SafeName(post[1]), ns.Util.SafeName(post.author)
+        local amount = moneyCopper(post[2])
+        if target and amount and amount >= 0 and amount <= 2147480000 and created <= now + 300 then
+          openRefs[tostring(id)] = true
+          local inserted = ns.Bounties.Import({
+            target = target, poster = poster or "BankaiHub", origin = "bankaihub", originRef = tostring(id),
+            reward = { kind = amount > 0 and "gold" or "none", amount = amount },
+            note = tostring(post[3] or ""):sub(1, 60), created = created, sourceExpires = created + 7 * 86400,
+            expires = created + 30 * 86400, verified = true, passive = false,
+          })
+          if inserted then
+            count = count + 1
+            local saved = ns.DB.Get().reports["bankaihub:" .. tostring(id)]
+            if saved and ns.Bounties.BroadcastExternal then ns.Bounties.BroadcastExternal(saved) end
+          end
         end
-        if paid then ns.Bounties.NoteSource("bankaihub", id, "paid", true) end
+      elseif ns.Bounties and ns.Bounties.NoteSource then
+        ns.Bounties.NoteSource("bankaihub", id, (paid or claimed) and "paid" or "void", true)
       end
+    end
+  end
+  local kdb = ns.DB and ns.DB.Get and ns.DB.Get()
+  if kdb and type(kdb.reports) == "table" and ns.Bounties and ns.Bounties.NoteSource then
+    local toClose = {}
+    for _, report in pairs(kdb.reports) do
+      if type(report) == "table" and report.origin == "bankaihub" and report.state == "open"
+          and report.originRef and not openRefs[tostring(report.originRef)] then
+        toClose[#toClose + 1] = report.originRef
+      end
+    end
+    for _, ref in ipairs(toClose) do
+      ns.Bounties.NoteSource("bankaihub", ref, "void", true)
     end
   end
   return count
@@ -69,6 +90,8 @@ function A.Apply(fields, sender, verified)
     end
   elseif tag == "X" and #fields >= 5 then
     ns.Bounties.NoteSource("bankaihub", fields[2], "void", verified == true)
+  elseif tag == "B" and #fields >= 4 then
+    ns.Bounties.NoteSource("bankaihub", fields[2], "paid", verified == true)
   elseif tag == "BP" and #fields >= 4 then
     ns.Bounties.NoteSource("bankaihub", fields[2], "paid", verified == true)
     ns.Events.Emit("BANKAIHUB_PAID", fields[2], fields[3], tonumber(fields[4]), sender)
@@ -95,6 +118,9 @@ local lastBankaiSent = {}
 
 function A.SendSighting(targetName, zoneName, t, x, y)
   if ns.Adapter.State("BankaiHub", "BankaiHub") ~= "loaded" then return false end
+  local tkey = ns.Util and ns.Util.NameKey and ns.Util.NameKey(targetName)
+  local target = tkey and ns.Targets and ns.Targets.Get and ns.Targets.Get(tkey)
+  if target and ns.Util and ns.Util.IsEnemyTarget and not ns.Util.IsEnemyTarget(target) then return false end
   if not C_ChatInfo or type(C_ChatInfo.SendAddonMessage) ~= "function" then return false end
   if type(IsInGuild) ~= "function" or not IsInGuild() then return false end
   local safe = ns.Util.SafeName(targetName)

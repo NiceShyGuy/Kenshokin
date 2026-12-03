@@ -74,8 +74,20 @@ function A.ImportPlayer(name, guid, player)
   local d = describePlayer(guid, player)
   if not d or not d.name then return false end
   local p = type(player) == "table" and player or (wanted and wanted.Store and type(wanted.Store.GetPlayer) == "function" and wanted.Store:GetPlayer(guid)) or {}
-  local t = tonumber(p.ownSeen or p.seen) or ns.Util.Now()
-  local by = p.by or (p.ownSeen and p.ownSeen == t and ns.Util and ns.Util.PlayerName and ns.Util.PlayerName()) or "WantedDeadOrDead"
+  if ns.Targets and ns.Targets.Touch then
+    ns.Targets.Touch(d.name, {
+      class = d.class,
+      level = tonumber(d.level),
+      race = d.race,
+      guild = d.guild,
+      kills = tonumber(d.wins),
+      deaths = tonumber(d.losses),
+      guid = guid,
+    })
+  end
+  local t = tonumber(p.ownSeen)
+  if not t or t <= 0 then return false end
+  local by = p.by or (ns.Util and ns.Util.PlayerName and ns.Util.PlayerName()) or "WantedDeadOrDead"
   return ns.Sightings.RecordExternal(d.name, {
     t = t,
     zoneName = p.zone,
@@ -118,6 +130,9 @@ local function importRecord(record, verified)
     sourceExpires = timestamp + 7 * 86400, expires = timestamp + 30 * 86400,
     verified = verified == true, passive = verified ~= true,
   })
+  if ns.Targets and ns.Targets.Touch and type(data.targetGuild) == "string" and data.targetGuild ~= "" then
+    ns.Targets.Touch(target, { guild = data.targetGuild })
+  end
   if ns.Sightings and ns.Sightings.RecordExternal then
     A.ImportPlayer(target, data.target)
   end
@@ -162,6 +177,7 @@ local lastSent = {}
 
 function A.SendSighting(target, record)
   if type(target) ~= "table" or type(record) ~= "table" then return false end
+  if ns.Util and ns.Util.IsEnemyTarget and not ns.Util.IsEnemyTarget(target) then return false end
   if not target.guid or not tostring(target.guid):find("^Player%-") then return false end
   if record.by == "WantedDeadOrDead" then return false end
   local wanted = _G.Wanted
@@ -248,7 +264,35 @@ function A.Init()
       ns.Events.Emit("WANTED_PLUGIN", data, sender)
     end, { priority = 3 })
   end
-  if wanted.Store and type(wanted.Store.Iterator) == "function" then
+  local openRefs = {}
+  if wanted.Bounties and type(wanted.Bounties.OpenIterator) == "function" then
+    local ok, iterator = pcall(wanted.Bounties.OpenIterator, wanted.Bounties)
+    if ok and type(iterator) == "function" then
+      for record in iterator do
+        local data = type(record) == "table" and (record.data or record) or nil
+        if type(data) == "table" then
+          local target = ns.Util.SafeName(data.targetName)
+          local ts = tonumber(record.t or data.t) or 0
+          local ref = target and tostring(data.id or data.target or (target .. ":" .. ts)) or nil
+          if ref then openRefs[ref] = true end
+        end
+        A.OnRecord(record, true)
+      end
+    end
+    local db = ns.DB and ns.DB.Get and ns.DB.Get()
+    if db and type(db.reports) == "table" and ns.Bounties and ns.Bounties.NoteSource then
+      local toClose = {}
+      for _, report in pairs(db.reports) do
+        if type(report) == "table" and report.origin == "wanted" and report.state == "open"
+            and report.originRef and not openRefs[tostring(report.originRef)] then
+          toClose[#toClose + 1] = report.originRef
+        end
+      end
+      for _, ref in ipairs(toClose) do
+        ns.Bounties.NoteSource("wanted", ref, "void", true)
+      end
+    end
+  elseif wanted.Store and type(wanted.Store.Iterator) == "function" then
     local ok, iterator = pcall(wanted.Store.Iterator, wanted.Store, "bounty")
     if ok and type(iterator) == "function" then
       for record in iterator do A.OnRecord(record, true) end
@@ -258,6 +302,14 @@ function A.Init()
     A.listening = true
     pcall(wanted.Store.OnRecord, wanted.Store, "bounty", A.OnRecord)
     pcall(wanted.Store.OnRecord, wanted.Store, "sighting", A.OnSighting)
+    local function onClose()
+      if wanted.Bounties and type(wanted.Bounties.OpenIterator) == "function" then
+        A.Init()
+      end
+    end
+    pcall(wanted.Store.OnRecord, wanted.Store, "claim", onClose)
+    pcall(wanted.Store.OnRecord, wanted.Store, "withdraw", onClose)
+    pcall(wanted.Store.OnRecord, wanted.Store, "payment", onClose)
   end
   if wanted.db and type(wanted.db.players) == "table" then
     for guid, player in pairs(wanted.db.players) do

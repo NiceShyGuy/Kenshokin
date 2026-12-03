@@ -8,7 +8,7 @@
 ## Version: 0.1.0
 ## SavedVariables: KenshokinDB, KenshokinDB
 ## SavedVariablesPerCharacter: KenshokinCharDB, KenshokinCharDB
-## OptionalDeps: LayerSwap, OpenMap, WantedDeadOrDead, BankaiHub, HeadHunter
+## OptionalDeps: LayerSwap, OpenMap, WantedDeadOrDead, BankaiHub, HeadHunter, ShortestPathForever
 
 Libs\Libs.xml
 Core\Init.lua

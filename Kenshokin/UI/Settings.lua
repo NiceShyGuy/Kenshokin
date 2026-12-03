@@ -7,7 +7,35 @@ local BOOLS = {
   groupSync = true, sound = true, flash = true, heatMap = true, bankaiChannel = true,
   bankaiLanes = true, shareSightings = true, privacyCoords = true, nearby = true, proofShots = true, disableWantedNearby = true,
 }
-local ENUMS = { sort = { beri = true, gold = true }, unverified = { show = true, hide = true, grey = true }, mapWindow = { all = true, ["30d"] = true, ["7d"] = true, session = true } }
+S.SOUNDS = {
+  { id = 8959, name = "Raid Warning" },
+  { id = 8960, name = "Ready Check" },
+  { id = 5274, name = "Auction Open" },
+  { id = 3081, name = "Tell Message" },
+  { id = 12867, name = "PvP Flag Taken" },
+  { id = 8454, name = "Level Up" },
+  { id = 850, name = "Quest Complete" },
+}
+
+local SOUND_SET = {}
+for _, entry in ipairs(S.SOUNDS) do SOUND_SET[entry.id] = entry.name end
+
+function S.SoundName(id)
+  return SOUND_SET[tonumber(id) or 8959] or "Raid Warning"
+end
+
+function S.PlayAlertSound(forceID)
+  local id = tonumber(forceID) or (S.Get("soundID")) or 8959
+  if not SOUND_SET[id] then id = 8959 end
+  if PlaySound then pcall(PlaySound, id) end
+end
+
+local ENUMS = {
+  sort = { beri = true, gold = true, seen = true, nearest = true, difficulty = true, guild = true },
+  unverified = { show = true, hide = true, grey = true },
+  mapWindow = { all = true, ["30d"] = true, ["7d"] = true, session = true },
+  soundID = SOUND_SET,
+}
 
 function S.Set(key, value)
   local db = ns.DB.Get()

@@ -40,11 +40,22 @@ local function remember(target, record)
       return true
     end
   end
+  local prev = target.lastSighting
+  if prev and prev.by == record.by and prev.mapID == record.mapID
+      and math.abs((tonumber(record.t) or 0) - (tonumber(prev.t) or 0)) < 30 then
+    if (tonumber(record.t) or 0) >= (tonumber(prev.t) or 0) then
+      prev.t = record.t
+      prev.x = record.x or prev.x
+      prev.y = record.y or prev.y
+      prev.zoneName = record.zoneName or prev.zoneName
+      prev.layer = record.layer or prev.layer
+    end
+    return false
+  end
   target.sightings[#target.sightings + 1] = record
   while #target.sightings > MAX_SIGHTINGS do table.remove(target.sightings, 1) end
   local db = ns.DB.Get()
   db.sightings[target.key] = target.sightings
-  local prev = target.lastSighting
   local keepPrev = prev and prev.by and prev.by ~= "WantedDeadOrDead" and prev.by ~= "HeadHunter" and prev.by ~= "External"
     and (record.by == "WantedDeadOrDead" or record.by == "HeadHunter" or record.by == "External")
     and math.abs((tonumber(prev.t) or 0) - (tonumber(record.t) or 0)) <= 60
@@ -84,6 +95,7 @@ local function spot(unit)
   local _, guild = nil, GetGuildInfo and GetGuildInfo(unit) or nil
   local target = ns.Targets.Touch(name, {
     class = classFile or className, level = level, race = race, guild = guild, zone = GetZoneText(),
+    faction = UnitFactionGroup and select(1, UnitFactionGroup(unit)) or nil,
     guid = UnitGUID and UnitGUID(unit) or nil,
   })
   if not target then return end
@@ -106,6 +118,7 @@ local function spot(unit)
     ns.Layer.NoteLayer(layer, record.zoneName, layerSource or "local")
   end
   remember(target, record)
+  if ns.Util and ns.Util.IsEnemyTarget and not ns.Util.IsEnemyTarget(target) then return end
   if now - (target.lastBroadcast or 0) < THROTTLE then return end
   target.lastBroadcast = now
   if ns.Bounties.ForTarget(target.key) then
@@ -183,6 +196,7 @@ function S.PushTarget(targetKey)
   local target = targetKey and ns.Targets and ns.Targets.Get and ns.Targets.Get(targetKey)
   local record = target and target.lastSighting
   if not target or type(record) ~= "table" then return false end
+  if ns.Util and ns.Util.IsEnemyTarget and not ns.Util.IsEnemyTarget(target) then return false end
   if ns.HeadHunterAdapter and ns.HeadHunterAdapter.SendSighting and record.mapID then
     ns.HeadHunterAdapter.SendSighting(target.name, record.mapID, record.t or ns.Util.Now(), record.x, record.y)
   end

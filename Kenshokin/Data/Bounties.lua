@@ -112,6 +112,23 @@ function B.Post(target, reward, note, origin, originRef, verified, duration)
   }
   report.payoutObligation = obligation(report)
   local saved = save(report)
+  if ns.Targets and ns.Targets.Touch then
+    for _, unit in ipairs({ "target", "mouseover" }) do
+      if _G.UnitExists and _G.UnitExists(unit) and _G.UnitIsPlayer and _G.UnitIsPlayer(unit) then
+        local uname = ns.Util.FullUnitName and ns.Util.FullUnitName(unit)
+        if uname and ns.Util.NameKey(uname) == key then
+          local _, classFile = _G.UnitClass and _G.UnitClass(unit)
+          local race = _G.UnitRace and _G.UnitRace(unit) or nil
+          local rawLevel = _G.UnitLevel and tonumber(_G.UnitLevel(unit)) or 0
+          local level = (rawLevel and rawLevel > 0) and rawLevel or nil
+          local guild = _G.GetGuildInfo and _G.GetGuildInfo(unit) or nil
+          local guid = _G.UnitGUID and _G.UnitGUID(unit) or nil
+          ns.Targets.Touch(target, { class = classFile, level = level, race = race, guild = guild, guid = guid })
+          break
+        end
+      end
+    end
+  end
   if ns.Transport then ns.Transport.Send("BOUNTY", bountyFields(saved)) end
   if ns.Sightings and ns.Sightings.PushTarget then ns.Sightings.PushTarget(saved.targetKey) end
   return saved
@@ -347,6 +364,7 @@ function B.BroadcastExternal(report)
   if report.id and broadcastExternalSent[report.id] then return false end
   if report.id then broadcastExternalSent[report.id] = true end
   local target = ns.Targets and ns.Targets.Get and ns.Targets.Get(report.targetKey)
+  if ns.Util and ns.Util.IsEnemyTarget and not ns.Util.IsEnemyTarget(target, report) then return false end
   local s = target and target.lastSighting
   local reward = report.reward or {}
   local dur = 30

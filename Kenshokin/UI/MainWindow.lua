@@ -238,10 +238,47 @@ local boardSearchBox, boardSearch = makeInput(pages[1], 240, 28)
 boardSearchBox:SetPoint("TOPLEFT", 0, 0)
 boardSearch:SetScript("OnTextChanged", function() M.RefreshBounties() end)
 
-local sortBtn = makeBtn(pages[1], "Sort: Beri", 110, 28, function(self)
-  sortBy = sortBy == "beri" and "gold" or "beri"
-  self.label:SetText(sortBy == "beri" and "Sort: Beri" or "Sort: Gold")
-  M.RefreshBounties()
+local SORT_ORDER = { "beri", "gold", "seen", "nearest", "difficulty", "guild" }
+local SORT_LABELS = { beri = "Sort: Beri", gold = "Sort: Gold", seen = "Sort: Last Seen", nearest = "Sort: Nearest", difficulty = "Sort: Difficulty", guild = "Sort: Guild" }
+local SORT_NAMES = { beri = "Beri", gold = "Gold", seen = "Last Seen", nearest = "Nearest", difficulty = "Difficulty", guild = "Guild" }
+
+local sortMenu = CreateFrame("Frame", nil, pages[1], "BackdropTemplate")
+sortMenu:SetFrameStrata("TOOLTIP")
+sortMenu:SetClampedToScreen(true)
+skin(sortMenu, { 0.05, 0.058, 0.080, 0.98 }, C.goldDim)
+sortMenu:Hide()
+sortMenu.rows = {}
+
+local sortBtn
+sortBtn = makeBtn(pages[1], "Sort: Beri", 130, 28, function()
+  if sortMenu:IsShown() then sortMenu:Hide(); return end
+  sortMenu:SetSize(150, 12 + #SORT_ORDER * 24)
+  sortMenu:ClearAllPoints()
+  sortMenu:SetPoint("TOPLEFT", sortBtn, "BOTTOMLEFT", 0, -4)
+  for i, mode in ipairs(SORT_ORDER) do
+    local b = sortMenu.rows[i]
+    if not b then
+      b = makeBtn(sortMenu, SORT_NAMES[mode] or mode, 134, 22, nil)
+      b:SetPoint("TOPLEFT", 8, -(6 + (i - 1) * 24))
+      sortMenu.rows[i] = b
+    end
+    b.label:SetText(SORT_NAMES[mode] or mode)
+    if mode == sortBy then
+      skin(b, { 0.16, 0.12, 0.03, 0.98 }, C.gold)
+      b.label:SetTextColor(C.gold[1], C.gold[2], C.gold[3])
+    else
+      skin(b, { 0.07, 0.08, 0.11, 0.98 }, C.border)
+      b.label:SetTextColor(C.text[1], C.text[2], C.text[3])
+    end
+    b:SetScript("OnClick", function()
+      sortMenu:Hide()
+      sortBy = mode
+      sortBtn.label:SetText(SORT_LABELS[mode] or "Sort: Beri")
+      M.RefreshBounties()
+    end)
+    b:Show()
+  end
+  sortMenu:Show()
 end)
 sortBtn:SetPoint("LEFT", boardSearchBox, "RIGHT", 8, 0)
 
@@ -445,7 +482,62 @@ end
 
 addToggle("Popup alerts", "popup", 14, -14, "Show an on-screen banner when a bounty target is spotted nearby or targets you.")
 addToggle("Popup flash", "popupFlash", 14, -46, "Briefly flash the screen edge when a bounty alert triggers.")
-addToggle("Subtle sound", "sound", 14, -78, "Play a quiet alert sound when a bounty target is spotted or targets you.")
+addToggle("Subtle sound", "sound", 14, -78, "Play an alert sound when a bounty target is spotted or targets you.")
+
+local soundMenu = CreateFrame("Frame", nil, settingsCard, "BackdropTemplate")
+soundMenu:SetFrameStrata("TOOLTIP")
+soundMenu:SetClampedToScreen(true)
+skin(soundMenu, { 0.05, 0.058, 0.080, 0.98 }, C.goldDim)
+soundMenu:Hide()
+soundMenu.rows = {}
+
+local soundDropBtn
+soundDropBtn = makeBtn(settingsCard, "Raid Warning", 140, 24, function()
+  if soundMenu:IsShown() then soundMenu:Hide(); return end
+  local list = (ns.SettingsUI and ns.SettingsUI.SOUNDS) or {}
+  local curID = tonumber(ns.SettingsUI and ns.SettingsUI.Get("soundID")) or 8959
+  soundMenu:SetSize(160, 12 + #list * 24)
+  soundMenu:ClearAllPoints()
+  soundMenu:SetPoint("TOPLEFT", soundDropBtn, "BOTTOMLEFT", 0, -4)
+  for i, entry in ipairs(list) do
+    local b = soundMenu.rows[i]
+    if not b then
+      b = makeBtn(soundMenu, entry.name, 144, 22, nil)
+      b:SetPoint("TOPLEFT", 8, -(6 + (i - 1) * 24))
+      soundMenu.rows[i] = b
+    end
+    b.label:SetText(entry.name)
+    if entry.id == curID then
+      skin(b, { 0.16, 0.12, 0.03, 0.98 }, C.gold)
+      b.label:SetTextColor(C.gold[1], C.gold[2], C.gold[3])
+    else
+      skin(b, { 0.07, 0.08, 0.11, 0.98 }, C.border)
+      b.label:SetTextColor(C.text[1], C.text[2], C.text[3])
+    end
+    b:SetScript("OnClick", function()
+      soundMenu:Hide()
+      if ns.SettingsUI then ns.SettingsUI.Set("soundID", entry.id) end
+      soundDropBtn.label:SetText(entry.name)
+    end)
+    b:Show()
+  end
+  soundMenu:Show()
+end)
+soundDropBtn:SetPoint("LEFT", settingCBs.sound.text, "RIGHT", 12, 0)
+soundDropBtn:HookScript("OnShow", function(self)
+  if ns.SettingsUI and ns.SettingsUI.SoundName then
+    self.label:SetText(ns.SettingsUI.SoundName(ns.SettingsUI.Get("soundID")))
+  end
+end)
+attachTip(soundDropBtn, "Alert Sound", "Choose which sound plays for bounty alerts when Subtle sound is enabled.")
+
+local soundPlayBtn = makeBtn(settingsCard, "Play", 56, 24, function()
+  if ns.SettingsUI and ns.SettingsUI.PlayAlertSound then
+    ns.SettingsUI.PlayAlertSound()
+  end
+end)
+soundPlayBtn:SetPoint("LEFT", soundDropBtn, "RIGHT", 6, 0)
+attachTip(soundPlayBtn, "Preview Sound", "Play the currently selected alert sound.")
 addToggle("Take a proof screenshot when I kill a bounty target", "proofShots", 14, -110, "Automatically stamp a KENSHOKIN: KILL PROOF banner and take a screenshot on confirmed bounty kills.")
 addToggle("World-map heat", "heatMap", 420, -14, "Draw class-colored sighting pins on the World Map and OpenMap for recent target sightings.")
 addToggle("Peer sync", "sync", 420, -46, "Share bounties, sightings, layers, and leaderboard totals with other Kenshokin users over KenshokinNet.")
@@ -702,7 +794,14 @@ local function showLayerMenu()
       end
       local suffix = entry.isCurrent and " (Current)" or (entry.peerCount > 0 and string.format(" (%d peer%s)", entry.peerCount, entry.peerCount == 1 and "" or "s") or "")
       b.label:SetText(string.format("%s · %s%s", tostring(entry.id), tostring(entry.zone or "?"), suffix))
-      setBtnEnabled(b, not entry.isCurrent)
+      setBtnEnabled(b, true)
+      if entry.isCurrent then
+        skin(b, { 0.16, 0.12, 0.03, 0.98 }, C.gold)
+        b.label:SetTextColor(C.gold[1], C.gold[2], C.gold[3])
+      else
+        skin(b, { 0.07, 0.08, 0.11, 0.98 }, C.border)
+        b.label:SetTextColor(C.text[1], C.text[2], C.text[3])
+      end
       b:SetScript("OnClick", function()
         layerMenu:Hide()
         if entry.isCurrent or not ns.Layer or not ns.Layer.RequestSwap then return end
@@ -787,12 +886,14 @@ local function updateDetailText()
   local loc = placeText(r.targetKey)
   local locPart = loc ~= "" and ("  ·  Seen: " .. loc) or ""
   local target = ns.Targets and ns.Targets.Get and ns.Targets.Get(r.targetKey)
+  local lvlTag = (ns.Theme and ns.Theme.LevelTag and target and ns.Theme.LevelTag(target.level)) or ""
+  local guildPart = (target and target.guild and target.guild ~= "") and (" <" .. target.guild .. ">") or ""
   local s = target and target.lastSighting
   local layerPart = (type(s) == "table" and s.layer and s.layer ~= "") and ("  ·  Layer " .. tostring(s.layer)) or ""
   local killed = r.state == "claimed" or (ns.Payments and ns.Payments.HasConfirmedKill and ns.Payments.HasConfirmedKill(r.targetKey))
   local status = killed and "KILLED" or r.state
   local mailPart = r.mailPrepared and "  ·  Mail prepared" or ""
-  detailText:SetText(string.format("%s  ·  %s  ·  Source: %s  ·  %s  ·  %s%s%s%s", r.target, posterPart, originLabel(r.origin), status, ns.Theme.Reward(r), locPart, layerPart, mailPart))
+  detailText:SetText(string.format("%s%s%s  ·  %s  ·  Source: %s  ·  %s  ·  %s%s%s%s", lvlTag, r.target, guildPart, posterPart, originLabel(r.origin), status, ns.Theme.Reward(r), locPart, layerPart, mailPart))
 end
 
 local function scrollBoardToIndex(idx)
@@ -821,7 +922,7 @@ function M.SelectTarget(targetKey)
   if not targetKey then return false end
   if ns.Pins then ns.Pins.selectedTargetKey = targetKey end
   if not ns.BountyBoard or not ns.BountyBoard.Rows then return false end
-  for idx, entry in ipairs(ns.BountyBoard.Rows(sortBy, { query = "" })) do
+  for idx, entry in ipairs(ns.BountyBoard.Rows(sortBy, { query = "", state = "open" })) do
     if entry.targetKey == targetKey and entry.reports and entry.reports[1] then
       selectedReport = entry.reports[1]
       selectedEntry = entry
@@ -840,11 +941,59 @@ function M.SelectTarget(targetKey)
   return false
 end
 
+local boardRows = {}
+
+local function selectBoardItem(item, idx)
+  if not item then return end
+  trackMenu:Hide()
+  selectedReport = item.record
+  selectedEntry = item.entry
+  if ns.Pins then ns.Pins.selectedTargetKey = selectedReport and selectedReport.targetKey or nil end
+  if WorldMapFrame and WorldMapFrame:IsShown() then
+    if ns.MapOpen and ns.MapOpen.Stitched and ns.MapOpen.Stitched() and ns.MapOpen.Redraw then
+      ns.MapOpen.Redraw()
+    elseif ns.MapBlizzard and ns.MapBlizzard.Refresh then
+      ns.MapBlizzard.last = nil
+      ns.MapBlizzard.Refresh()
+    end
+  end
+  M.RefreshBounties()
+  if idx then scrollBoardToIndex(idx) end
+end
+
+frame:EnableKeyboard(true)
+frame:SetScript("OnKeyDown", function(self, key)
+  local inCombat = InCombatLockdown and InCombatLockdown()
+  local focus = GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
+  local editingOther = focus and focus ~= boardSearch
+  if activeTab == 1 and (key == "UP" or key == "DOWN") and not editingOther and #boardRows > 0 then
+    if not inCombat and self.SetPropagateKeyboardInput then self:SetPropagateKeyboardInput(false) end
+    local curIdx = nil
+    for i, item in ipairs(boardRows) do
+      if item.selected or (selectedReport and item.record and (item.record.targetKey == selectedReport.targetKey or item.record.id == selectedReport.id)) then
+        curIdx = i
+        break
+      end
+    end
+    local nextIdx
+    if not curIdx then
+      nextIdx = key == "DOWN" and 1 or #boardRows
+    elseif key == "DOWN" then
+      nextIdx = math.min(#boardRows, curIdx + 1)
+    else
+      nextIdx = math.max(1, curIdx - 1)
+    end
+    selectBoardItem(boardRows[nextIdx], nextIdx)
+  elseif not inCombat and self.SetPropagateKeyboardInput then
+    self:SetPropagateKeyboardInput(true)
+  end
+end)
+
 function M.RefreshBounties()
   local rows, q = {}, (boardSearch:GetText() or ""):lower()
   local stillPresent = false
   local trackedKey = ns.Layer and ns.Layer.GetTrackedTarget and ns.Layer.GetTrackedTarget()
-  for _, entry in ipairs(ns.BountyBoard.Rows(sortBy, { query = q })) do
+  for _, entry in ipairs(ns.BountyBoard.Rows(sortBy, { query = q, state = "open" })) do
     local r = entry.reports[1]
     if r then
       local isSel = selectedReport and (selectedReport.targetKey == entry.targetKey or selectedReport.id == r.id)
@@ -854,6 +1003,8 @@ function M.RefreshBounties()
         selectedEntry = entry
       end
       local target = ns.Targets and ns.Targets.Get and ns.Targets.Get(entry.targetKey)
+      local lvlTag = (ns.Theme and ns.Theme.LevelTag and target and ns.Theme.LevelTag(target.level)) or ""
+      local guildPart = (target and target.guild and target.guild ~= "") and (" <" .. target.guild .. ">") or ""
       local loc = placeText(entry.targetKey)
       local locPart = loc ~= "" and ("  ·  " .. loc) or ""
       local killed = r.state == "claimed" or (ns.Payments and ns.Payments.HasConfirmedKill and ns.Payments.HasConfirmedKill(r.targetKey))
@@ -865,11 +1016,12 @@ function M.RefreshBounties()
         entry = entry,
         class = target and target.class or nil,
         selected = isSel,
-        left = string.format("%s  —  %s%s%s%s%s", r.target, r.poster or "Unknown", locPart, killedTag, mailTag, trackedTag),
+        left = string.format("%s%s%s  —  %s%s%s%s%s", lvlTag, r.target, guildPart, r.poster or "Unknown", locPart, killedTag, mailTag, trackedTag),
         right = string.format("%d Beri  ·  %s", entry.beri or 0, ns.Theme.Reward(r)),
       }
     end
   end
+  boardRows = rows
   if selectedReport and not stillPresent then
     selectedReport = nil
     selectedEntry = nil
@@ -880,19 +1032,7 @@ function M.RefreshBounties()
       showTrackMenu(item.record, item.class)
       return
     end
-    trackMenu:Hide()
-    selectedReport = item.record
-    selectedEntry = item.entry
-    if ns.Pins then ns.Pins.selectedTargetKey = selectedReport and selectedReport.targetKey or nil end
-    if WorldMapFrame and WorldMapFrame:IsShown() then
-      if ns.MapOpen and ns.MapOpen.Stitched and ns.MapOpen.Stitched() and ns.MapOpen.Redraw then
-        ns.MapOpen.Redraw()
-      elseif ns.MapBlizzard and ns.MapBlizzard.Refresh then
-        ns.MapBlizzard.last = nil
-        ns.MapBlizzard.Refresh()
-      end
-    end
-    M.RefreshBounties()
+    selectBoardItem(item)
   end)
   updateBoardButtons()
 end
@@ -998,5 +1138,8 @@ function M.Prefill(name)
 end
 
 ns.Events.On("BOUNTY_CHANGED", function()
+  if frame:IsShown() then M.Refresh() end
+end)
+ns.Events.On("CLAIM_CHANGED", function()
   if frame:IsShown() then M.Refresh() end
 end)

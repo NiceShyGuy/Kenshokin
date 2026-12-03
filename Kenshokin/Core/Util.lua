@@ -86,6 +86,54 @@ function U.FactionCode()
   return "A"
 end
 
+local RACE_FACTION = {
+  human = "A", humano = "A", humana = "A", humain = "A", mensch = "A",
+  dwarf = "A", enano = "A", enana = "A", ["anão"] = "A", nain = "A", zwerg = "A",
+  ["night elf"] = "A", nightelf = "A", ["elfo nocturno"] = "A", ["elfa nocturna"] = "A",
+  ["elfo de la noche"] = "A", ["elfa de la noche"] = "A", ["elfo noturno"] = "A",
+  ["elfe de la nuit"] = "A", nachtelf = "A",
+  gnome = "A", gnomo = "A", gnoma = "A",
+  draenei = "A",
+  ["high elf"] = "A", highelf = "A", ["elfo noble"] = "A", ["elfo nobre"] = "A",
+  ["haut-elfe"] = "A", hochelf = "A",
+  worgen = "A", huargen = "A",
+  orc = "H", orco = "H", orque = "H", ork = "H",
+  undead = "H", scourge = "H", ["morto-vivo"] = "H", ["no-muerto"] = "H", ["no-muerta"] = "H",
+  ["mort-vivant"] = "H", untoter = "H",
+  tauren = "H",
+  troll = "H", trol = "H",
+  ["blood elf"] = "H", bloodelf = "H", ["elfo de sangre"] = "H", ["elfa de sangre"] = "H",
+  ["elfo sangrento"] = "H", ["elfe de sang"] = "H", blutelf = "H",
+  goblin = "H",
+}
+
+function U.TargetFaction(target, report)
+  if type(target) == "table" then
+    if type(target.faction) == "string" and target.faction ~= "" then
+      local f = target.faction:lower()
+      if f == "a" or f == "alliance" then return "A" end
+      if f == "h" or f == "horde" then return "H" end
+    end
+    if type(target.race) == "string" and target.race ~= "" then
+      local rf = RACE_FACTION[target.race:lower()]
+      if rf then return rf end
+    end
+  end
+  if type(report) == "table" and (report.faction == "A" or report.faction == "H") then
+    return report.faction == "A" and "H" or "A"
+  end
+  return nil
+end
+
+function U.IsEnemyTarget(target, report)
+  local myFaction = UnitFactionGroup and UnitFactionGroup("player")
+  if myFaction ~= "Alliance" and myFaction ~= "Horde" then return true end
+  local myCode = myFaction == "Horde" and "H" or "A"
+  local tf = U.TargetFaction(target, report)
+  if not tf then return true end
+  return tf ~= myCode
+end
+
 function U.SameCharacter(a, b)
   local left, right = U.NameKey(a), U.NameKey(b)
   return left ~= nil and left == right
