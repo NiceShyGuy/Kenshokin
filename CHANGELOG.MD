@@ -2,7 +2,15 @@
 
 ## 0.1.1
 
+- Fixed Nearby detection so valid player units remain listed when `UnitIsEnemy` has no faction result; safely ignore restricted targeting values.
+- Added optional outbound posting of locally created gold bounties to WantedDeadOrDead when a known player GUID and Wanted eligibility checks permit it; HeadHunter and Bankai Hub remain import-only because neither exposes a supported cross-addon posting API.
+- Guild names now display green in heat-map pin tooltips, Bounty Board rows, and selected bounty details.
+- Skipped a 60-second `HELLO` ticker: each peer `HELLO` triggers a 50-bounty catch-up plus presence and score sync, while live pushes already deliver changes. Periodic re-sync remains manual (10-15 minutes or zone-change beacon).
 - **Set 3rd-party settings** now also turns off `WantedDeadOrDead` **World PvP -> Hotspots -> Rising-zone alerts** (`settings.detect.risingAlerts = false`).
+- Left-clicking a Nearby row now targets that player through a secure `/targetexact` macro; the row list pauses during combat so a click always targets the name shown.
+- An enemy targeting you now shows a live direction arrow (`Ahead`, `Left`, `Right`, `Behind`) beside the Nearby title, following their nameplate as you move and turn.
+- Fixed `/kk post`, Nearby right-click prefill, and Enemy Statistics right-click prefill to open the **Post** tab instead of **Settings**.
+- **Set 3rd-party settings** now turns off **Bankai Hub -> Settings -> Enemy list**.
 - Bumped the addon version to `0.1.1`.
 
 ## 0.1.0

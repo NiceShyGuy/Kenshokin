@@ -30,6 +30,7 @@ Adapters\Channel.lua
 Adapters\Wanted.lua
 Adapters\BankaiHub.lua
 Adapters\HeadHunter.lua
+Adapters\CompanionPosts.lua
 World\Layer.lua
 World\Heat.lua
 Map\Pins.lua

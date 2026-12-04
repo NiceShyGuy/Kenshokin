@@ -12,9 +12,11 @@ local BACKDROP = {
 
 local live = {}
 local frame, titleText, warnBanner, listBtn, clearBtn, closeBtn
+local dirArrow, dirText
 local statsFrame, statsSearch, statsRows, statsSort, statsAsc = nil, nil, {}, "lastSeen", false
 local rows = {}
 local lastTargetingName, lastLossAt = nil, 0
+local atan2 = math.atan2 or function(y, x) return math.atan(y, x) end
 
 local function skin(f, bg, border)
   f:SetBackdrop(BACKDROP)
@@ -29,6 +31,91 @@ local function ago(epoch)
   if d < 3600 then return math.floor(d / 60) .. "m" end
   if d < 86400 then return math.floor(d / 3600) .. "h" end
   return math.floor(d / 86400) .. "d"
+end
+
+-- The same fallback chain Spy uses: full name, hyphenated name, first name alone.
+local function targetMacro(fullName)
+  local name = tostring(fullName or "")
+  if name == "" then return "/targetexact nil" end
+  local first = name:match("^([^%s]+)%s+.+$")
+  if not first then return "/targetexact " .. name end
+  return table.concat({
+    "/cleartarget",
+    "/targetexact " .. name,
+    "/targetexact [noexists] " .. (name:gsub("%s+", "-")),
+    "/targetexact [noexists] " .. first,
+    "/target [noexists] " .. name,
+  }, "\n")
+end
+
+local function plateUnit(plate)
+  local unit = plate and (plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit))
+  if type(unit) ~= "string" or ns.Util.IsSecret(unit) then return nil end
+  return unit
+end
+
+-- Points the arrow at the enemy who is targeting you, following the nameplate on screen.
+local function recentTargeter()
+  local now = ns.Util.Now()
+  for _, entry in pairs(live) do
+    if entry.targetingMe and now - (entry.lastSeen or 0) <= LIVE_TTL then return true end
+  end
+  return false
+end
+
+local function platesShown()
+  if type(GetCVarBool) ~= "function" then return true end
+  local ok, on = pcall(GetCVarBool, "nameplateShowEnemies")
+  return not ok or on ~= false
+end
+
+local function updateDirection()
+  if not dirArrow or not frame or not frame:IsShown() then return end
+  local plates = C_NamePlate and C_NamePlate.GetNamePlates and C_NamePlate.GetNamePlates()
+  if type(plates) ~= "table" then plates = {} end
+  local sw, sh = UIParent:GetWidth(), UIParent:GetHeight()
+  local uiScale = UIParent:GetEffectiveScale() or 1
+  local best, bestScore, bestWanted
+  for _, plate in ipairs(plates) do
+    local unit = plateUnit(plate)
+    if unit and plate:IsShown() and UnitExists(unit) and UnitIsPlayer(unit) and UnitIsEnemy("player", unit) then
+      local targeting = UnitIsUnit(unit .. "target", "player")
+      if not ns.Util.IsSecret(targeting) and targeting == true then
+        local cx, cy = plate:GetCenter()
+        if not ns.Util.IsSecret(cx) and not ns.Util.IsSecret(cy) and type(cx) == "number" and type(cy) == "number" then
+          local factor = (plate:GetEffectiveScale() or 1) / uiScale
+          local ux, uy = cx * factor - sw / 2, cy * factor - sh / 2
+          local score = ux * ux + uy * uy
+          local wanted = lastTargetingName ~= nil and ns.Util.FullUnitName(unit) == lastTargetingName
+          if not best or (wanted and not bestWanted) or (wanted == bestWanted and score < bestScore) then
+            best, bestScore, bestWanted = { dx = ux, dy = math.max(0, uy) }, score, wanted
+          end
+        end
+      end
+    end
+  end
+  if not best then
+    if platesShown() and recentTargeter() then
+      dirArrow:SetRotation(math.pi)
+      dirText:SetText("Behind")
+      dirArrow:Show()
+      dirText:Show()
+    else
+      dirArrow:Hide()
+      dirText:Hide()
+    end
+    return
+  end
+  local bearing = atan2(best.dx, best.dy)
+  dirArrow:SetRotation(-bearing)
+  local deg = math.deg(bearing)
+  local word = "Ahead"
+  if math.abs(deg) >= 157.5 then word = "Behind"
+  elseif deg >= 22.5 then word = "Right"
+  elseif deg <= -22.5 then word = "Left" end
+  dirText:SetText(word)
+  dirArrow:Show()
+  dirText:Show()
 end
 
 local function storeSighting(info, winDelta, lossDelta)
@@ -123,6 +210,7 @@ local function refreshStats()
     local bg = item.bounty and { 0.22, 0.16, 0.05, 0.95 } or ((i % 2 == 1) and { 0.07, 0.08, 0.10, 0.9 } or { 0.09, 0.10, 0.13, 0.9 })
     skin(r, bg, item.bounty and { 0.95, 0.72, 0.22, 1 } or { 0.20, 0.23, 0.30, 0.9 })
     r.skull:SetShown(item.bounty == true)
+    r.itemName = item.name
     r.name:SetText(item.name)
     r.lvl:SetText(item.level > 0 and tostring(item.level) or "-")
     r.cls:SetText(item.class)
@@ -130,12 +218,13 @@ local function refreshStats()
     r.losses:SetText(tostring(item.losses))
     r.zone:SetText(item.zone)
     r.seen:SetText(ago(item.lastSeen))
-    r:SetScript("OnClick", function(_, button)
+    r:SetScript("OnClick", function(self, button)
       if button == "RightButton" and ns.MainWindow then
-        ns.MainWindow.Prefill(item.name)
-        ns.MainWindow.ShowTab(5)
+        ns.MainWindow.Prefill(self.itemName)
+        ns.MainWindow.ShowTab(4)
       end
     end)
+
     r:Show()
   end
   for i = maxRows + 1, #statsRows do statsRows[i]:Hide() end
@@ -226,18 +315,17 @@ function N.ToggleStats()
 end
 
 local function scanUnit(unit)
-  if not UnitExists or not UnitExists(unit) then return end
-  if not UnitIsPlayer or not UnitIsPlayer(unit) then return end
-  if not UnitIsEnemy or not UnitIsEnemy("player", unit) then return end
+  if not UnitExists or not UnitExists(unit) or not UnitIsPlayer or not UnitIsPlayer(unit) then return end
+  if UnitIsEnemy and not UnitIsEnemy("player", unit) then return end
   local name = ns.Util.FullUnitName(unit)
-  if not name then return end
   local key = name and ns.Util.NameKey(name)
   if not key then return end
   local now = ns.Util.Now()
   local _, class = UnitClass and UnitClass(unit) or nil
   local level = UnitLevel and UnitLevel(unit) or 0
   local zone = GetRealZoneText and GetRealZoneText() or ""
-  local targetingMe = UnitIsUnit and UnitIsUnit(unit .. "target", "player") == true or false
+  local isTargeting = UnitIsUnit and UnitIsUnit(unit .. "target", "player")
+  local targetingMe = not ns.Util.IsSecret(isTargeting) and isTargeting == true
 
   local prev = live[key]
   local entry = {
@@ -251,7 +339,7 @@ local function scanUnit(unit)
   if targetingMe then
     lastTargetingName = name
     if warnBanner then
-      warnBanner:SetText("TARGET: " .. name)
+      warnBanner:SetText("TARGETING YOU: " .. name)
       warnBanner:Show()
     end
     if not prev or not prev.targetingMe or (now - (prev.warnedAt or 0)) >= 10 then
@@ -280,6 +368,11 @@ function N.SetEnabled(enabled)
   local db = ns.DB and ns.DB.Get and ns.DB.Get()
   if db and db.settings then db.settings.nearby = enabled == true end
   if not frame then return end
+  if InCombatLockdown and InCombatLockdown() then
+    frame.pendingEnabled = enabled == true
+    return
+  end
+  frame.pendingEnabled = nil
   if enabled then frame:Show(); N.Refresh() else frame:Hide() end
 end
 
@@ -339,48 +432,72 @@ function N.Refresh()
     return a.name < b.name
   end)
 
-  if targetingCount == 0 and warnBanner then warnBanner:Hide() end
+  if targetingCount == 0 then warnBanner:Hide() end
   titleText:SetText(string.format("Nearby (%d)", #list))
 
-  local maxRows = math.min(#list, 12)
-  for i = 1, maxRows do
-    local item = list[i]
-    local r = rows[i]
-    if not r then
-      r = CreateFrame("Button", nil, frame, "BackdropTemplate")
-      r:SetHeight(16)
-      r:SetPoint("TOPLEFT", 4, -22 - (i - 1) * 18)
-      r:SetPoint("TOPRIGHT", -4, -22 - (i - 1) * 18)
-      r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-      r.skull = r:CreateTexture(nil, "OVERLAY")
-      r.skull:SetSize(12, 12)
-      r.skull:SetPoint("LEFT", 2, 0)
-      r.skull:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcon_8")
-      r.text = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-      r.text:SetPoint("LEFT", 16, 0)
-      r.text:SetPoint("RIGHT", -4, 0)
-      r.text:SetJustifyH("LEFT")
-      rows[i] = r
-    end
-    local cc = item.class and _G.RAID_CLASS_COLORS and _G.RAID_CLASS_COLORS[item.class]
-    local bg = cc and { (cc.r or 0.5) * 0.28, (cc.g or 0.5) * 0.28, (cc.b or 0.5) * 0.28, 0.92 }
-      or (item.targetingMe and { 0.36, 0.08, 0.08, 0.95 } or item.bounty and { 0.22, 0.16, 0.05, 0.95 } or { 0.08, 0.09, 0.12, 0.90 })
-    local br = item.targetingMe and { 0.92, 0.22, 0.22, 1 } or item.bounty and { 0.95, 0.72, 0.22, 1 } or (cc and { (cc.r or 0.5) * 0.6, (cc.g or 0.5) * 0.6, (cc.b or 0.5) * 0.6, 0.9 } or { 0.20, 0.23, 0.30, 0.90 })
-    skin(r, bg, br)
-    r.skull:SetShown(item.bounty == true)
-    r.text:SetPoint("LEFT", item.bounty and 16 or 4, 0)
-    local hex, lvlText = levelDifficultyHex(item.level)
-    r.text:SetText(string.format("|c%s(%s)|r %s", hex, lvlText, item.name))
-    r:SetScript("OnClick", function(_, button)
-      if button == "RightButton" and ns.MainWindow then
-        ns.MainWindow.Prefill(item.name)
-        ns.MainWindow.ShowTab(5)
+  -- Secure rows: their macro can only be rewritten out of combat, so the list keeps the
+  -- names it had when combat started (as Spy does) rather than show a row that targets
+  -- someone else.
+  if not (InCombatLockdown and InCombatLockdown()) then
+    local maxRows = math.min(#list, 12)
+    for i = 1, maxRows do
+      local item = list[i]
+      local r = rows[i]
+      if not r then
+        r = CreateFrame("Button", nil, frame, "SecureActionButtonTemplate,BackdropTemplate")
+        r:SetHeight(16)
+        r:SetPoint("TOPLEFT", 4, -22 - (i - 1) * 18)
+        r:SetPoint("TOPRIGHT", -4, -22 - (i - 1) * 18)
+        r:RegisterForClicks("AnyDown", "AnyUp")
+        r:SetAttribute("type1", "macro")
+        r:SetAttribute("macrotext", "/targetexact nil")
+        r:SetScript("PreClick", function(self, mouse, down)
+          if mouse == "LeftButton" then
+            if not (InCombatLockdown and InCombatLockdown()) and self.targetName then
+              local macro = targetMacro(self.targetName)
+              if self:GetAttribute("macrotext") ~= macro then self:SetAttribute("macrotext", macro) end
+            end
+          elseif mouse == "RightButton" and down and self.targetName and ns.MainWindow then
+            ns.MainWindow.Prefill(self.targetName)
+            ns.MainWindow.ShowTab(4)
+          end
+        end)
+        r:SetScript("OnEnter", function(self)
+          if not self.targetName then return end
+          GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+          GameTooltip:SetText(self.targetName, 1, 1, 1)
+          GameTooltip:AddLine("Left-click: target", 0.7, 0.7, 0.7)
+          GameTooltip:AddLine("Right-click: post bounty", 0.7, 0.7, 0.7)
+          GameTooltip:Show()
+        end)
+        r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        r.skull = r:CreateTexture(nil, "OVERLAY")
+        r.skull:SetSize(12, 12)
+        r.skull:SetPoint("LEFT", 2, 0)
+        r.skull:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcon_8")
+        r.text = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        r.text:SetPoint("LEFT", 16, 0)
+        r.text:SetPoint("RIGHT", -4, 0)
+        r.text:SetJustifyH("LEFT")
+        rows[i] = r
       end
-    end)
-    r:Show()
+      local cc = item.class and _G.RAID_CLASS_COLORS and _G.RAID_CLASS_COLORS[item.class]
+      local bg = cc and { (cc.r or 0.5) * 0.28, (cc.g or 0.5) * 0.28, (cc.b or 0.5) * 0.28, 0.92 }
+        or (item.targetingMe and { 0.36, 0.08, 0.08, 0.95 } or item.bounty and { 0.22, 0.16, 0.05, 0.95 } or { 0.08, 0.09, 0.12, 0.90 })
+      local br = item.targetingMe and { 0.92, 0.22, 0.22, 1 } or item.bounty and { 0.95, 0.72, 0.22, 1 } or (cc and { (cc.r or 0.5) * 0.6, (cc.g or 0.5) * 0.6, (cc.b or 0.5) * 0.6, 0.9 } or { 0.20, 0.23, 0.30, 0.90 })
+      skin(r, bg, br)
+      r.skull:SetShown(item.bounty == true)
+      r.text:SetPoint("LEFT", item.bounty and 16 or 4, 0)
+      local hex, lvlText = levelDifficultyHex(item.level)
+      r.text:SetText(string.format("|c%s(%s)|r %s", hex, lvlText, item.name))
+      r.targetName = item.name
+      local macro = targetMacro(item.name)
+      if r:GetAttribute("macrotext") ~= macro then r:SetAttribute("macrotext", macro) end
+      r:Show()
+    end
+    for i = maxRows + 1, #rows do rows[i]:Hide() end
+    frame:SetHeight(math.max(34, 24 + maxRows * 18 + (warnBanner:IsShown() and 14 or 0)))
   end
-  for i = maxRows + 1, #rows do rows[i]:Hide() end
-  frame:SetHeight(math.max(34, 24 + maxRows * 18 + (warnBanner:IsShown() and 14 or 0)))
   refreshStats()
 end
 
@@ -432,7 +549,9 @@ function N.Init()
   frame:SetMovable(true)
   frame:EnableMouse(true)
   frame:RegisterForDrag("LeftButton")
-  frame:SetScript("OnDragStart", frame.StartMoving)
+  frame:SetScript("OnDragStart", function(self)
+    if not (InCombatLockdown and InCombatLockdown()) then self:StartMoving() end
+  end)
   frame:SetScript("OnDragStop", function(self)
     self:StopMovingOrSizing()
     savePos()
@@ -460,8 +579,20 @@ function N.Init()
   warnBanner:SetTextColor(1, 0.25, 0.25)
   warnBanner:Hide()
 
+  dirArrow = frame:CreateTexture(nil, "OVERLAY")
+  dirArrow:SetSize(14, 12)
+  dirArrow:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -60, -4)
+  local okAtlas = false
+  if dirArrow.SetAtlas then okAtlas = pcall(dirArrow.SetAtlas, dirArrow, "Navigation-Tracked-Arrow") end
+  if not okAtlas then dirArrow:SetTexture("Interface\\Buttons\\UI-ScrollBar-ScrollUpButton-Up") end
+  dirArrow:Hide()
+  dirText = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  dirText:SetPoint("RIGHT", dirArrow, "LEFT", -4, 0)
+  dirText:SetTextColor(1, 0.35, 0.35)
+  dirText:Hide()
+
   local watcher = CreateFrame("Frame")
-  for _, ev in ipairs({ "NAME_PLATE_UNIT_ADDED", "PLAYER_TARGET_CHANGED", "UPDATE_MOUSEOVER_UNIT", "UNIT_TARGET", "PLAYER_DEAD" }) do
+  for _, ev in ipairs({ "NAME_PLATE_UNIT_ADDED", "PLAYER_TARGET_CHANGED", "UPDATE_MOUSEOVER_UNIT", "UNIT_TARGET", "PLAYER_DEAD", "PLAYER_REGEN_ENABLED" }) do
     watcher:RegisterEvent(ev)
   end
   pcall(watcher.RegisterEvent, watcher, "PARTY_KILL")
@@ -489,9 +620,22 @@ function N.Init()
         lastLossAt = now
         N.Refresh()
       end
+    elseif event == "PLAYER_REGEN_ENABLED" then
+      if frame.pendingEnabled ~= nil then
+        local on = frame.pendingEnabled
+        frame.pendingEnabled = nil
+        if on then frame:Show() else frame:Hide() end
+      end
+      N.Refresh()
     elseif a then scanUnit(a) end
   end)
   watcher:SetScript("OnUpdate", function(self, elapsed)
+    elapsed = elapsed or 0
+    self.dirT = (self.dirT or 0) + elapsed
+    if self.dirT >= 0.1 then
+      self.dirT = 0
+      if dirArrow then pcall(updateDirection) end
+    end
     self.t = (self.t or 0) + elapsed
     if self.t >= 5 then
       self.t = 0

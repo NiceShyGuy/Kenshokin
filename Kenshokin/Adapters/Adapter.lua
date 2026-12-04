@@ -5,7 +5,7 @@ local A = ns.Adapter
 
 local ADDONS = {
   { name = "WantedDeadOrDead", global = "Wanted", tier = "API read and advisory plugin", passive = "Guild traffic is serialized; readable when Wanted is loaded" },
-  { name = "BankaiHub", global = "BankaiHub", tier = "Saved variables and channel text", passive = "Plain-text channel, unverified" },
+  { name = "BankaiHub", global = "BankaiHubDB", tier = "Saved variables and channel text", passive = "Plain-text channel, unverified" },
   { name = "HeadHunter", global = "HeadHunter_DB", tier = "Passive bounty poster sync", passive = "Imports gold bounty posters from HeadHunterSync channel and addon traffic" },
   { name = "LayerSwap", global = "LayerSwap", tier = "Label only", passive = "Own layer read, private on current builds" },
   { name = "OpenMap", global = "OpenMapAPI", tier = "Stitched map", passive = "Blizzard map path" },

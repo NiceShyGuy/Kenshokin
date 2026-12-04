@@ -51,7 +51,7 @@ function ns.Commands.Run(text)
   if command == "" then
     ns.MainWindow.Toggle()
   elseif command == "post" then
-    show(5)
+    show(4)
     if ns.MainWindow.Prefill then ns.MainWindow.Prefill(rest) end
   elseif command == "board" then
     show(1)
@@ -68,7 +68,7 @@ function ns.Commands.Run(text)
       for key, ban in pairs(ns.BlacklistUI.Rows() or {}) do
         if type(ban) == "table" then
           any = true
-          print(string.format("Kenshokin: ban %s — %s", ban.name or key, ban.reason or ""))
+          print(string.format("Kenshokin: ban %s - %s", ban.name or key, ban.reason or ""))
         end
       end
       if not any then print("Kenshokin: no bans.") end

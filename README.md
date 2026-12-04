@@ -13,6 +13,8 @@ World PvP bounty board for WoW: Forever.
 
 Kenshokin gathers wanted players and bounty reports into one window. You can post bounties, browse reports, see where targets were spotted on the World Map and OpenMap, track nearby enemies in an always-visible floating frame, and keep score called Beri. The Board and heat map only list players of the opposite faction, so a faction member is never reported to the other side.
 
+Locally created gold bounties can also be posted to Wanted: Dead or... Dead when the target's player GUID is known and Wanted's own rules permit the post. HeadHunter and Bankai Hub remain import-only: they expose no supported cross-addon posting API.
+
 ## Beri
 
 Beri is notoriety, not gold.
@@ -30,9 +32,15 @@ Beri is notoriety, not gold.
 2. Restart the game, or type `/reload`.
 3. Type `/kk`, click the minimap button, or bind the window under Addons in the key bindings menu.
 
-For full functionality, the recommended dependencies are: `WantedDeadOrDead`, `HeadHunter`, `BankaiHub`, `LayerSwap`, `ShortestPathForever`, and `OpenMap`.
+For full functionality, the recommended dependencies are:
+- [Wanted: Dead or... Dead](https://www.curseforge.com/wow/addons/wanted-dead-or-dead)
+- [HeadHunter - Wanted: Dead or Alive](https://www.curseforge.com/wow/addons/headhunter-wanted-dead-or-alive)
+- [Bankai Hub](https://www.curseforge.com/wow/addons/bankai-hub)
+- [Layer-Swap](https://www.curseforge.com/wow/addons/layer)
+- [Shortest Path Forever](https://www.curseforge.com/wow/addons/shortest-path-forever)
+- [OpenMap](https://www.curseforge.com/wow/addons/openmap)
 
-`BankaiHub` needs you to be a member of a Bankai community guild to take full advantage of the addon: members can post bounties, claim rewards, and sync over its guild channel, while outsiders can only browse its boards. Kenshokin imports `BankaiHub` bounties and sightings from its saved data and guild-channel broadcasts when the addon is installed.
+[Bankai Hub](https://www.curseforge.com/wow/addons/bankai-hub) needs you to be a member of a Bankai community guild to take full advantage of the addon: members can post bounties, claim rewards, and sync over its guild channel, while outsiders can only browse its boards. Kenshokin imports Bankai Hub bounties and sightings from its saved data and guild-channel broadcasts when the addon is installed.
 
 ## The window
 
@@ -50,13 +58,15 @@ Board rows start with the target's level in Blizzard difficulty colors and appen
 
 On the World Map and OpenMap, each target's latest sighting renders as a class-colored pin (overlapping pins at the same location fan out automatically). Selecting a bounty or clicking **Map** highlights its pin with a gold and black contrast border, and left-clicking any map pin opens Kenshokin, switches to **Board**, selects that target, and scrolls to its listing. Pin tooltips show the difficulty-colored level and `<Guild>` when known.
 
-Kenshokin records level, class, race, and guild when it spots a target, when you post a bounty, and from `WantedDeadOrDead` and `HeadHunter` saved data on load and reload. Guild names are sent with sightings to companions that accept them (`WantedDeadOrDead`, `HeadHunter` where available); sightings for your own faction are never pushed to companions or other Kenshokin users.
+Kenshokin records level, class, race, and guild when it spots a target, when you post a bounty, and from Wanted: Dead or... Dead and HeadHunter - Wanted: Dead or Alive saved data on load and reload. Guild names are sent with sightings to companions that accept them (Wanted: Dead or... Dead, HeadHunter - Wanted: Dead or Alive where available); sightings for your own faction are never pushed to companions or other Kenshokin users.
 
 ## Nearby tracker
 
-An always-visible floating frame lists detected enemy players nearby:
+An always-visible floating frame lists detected enemy players nearby. Player detection uses unit identity and faction APIs; when the client cannot determine faction, valid nearby player units are still listed:
 - Bounty targets are marked with a skull icon in the list and a skull raid marker over their head in the wild.
 - An enemy targeting you triggers a single `TARGETING YOU: <FullName>` warning and alert sound.
+- Left-click a row to target that player with a secure `/targetexact` macro. During combat the row list keeps the names it had when combat started, so a click always targets the name shown.
+- While an enemy is targeting you, the arrow beside the title follows their nameplate and shows **Ahead**, **Left**, **Right**, or **Behind** as you move and turn. Enemy nameplates must be shown for the arrow to follow them.
 - Wins and losses (`W-L`) accumulate in the sightings list, including losses when targeting enemies kill you.
 - Click **L** to open the sortable **Enemy Statistics** window (Name, Level, Class, Wins, Losses, Zone, Seen).
 - Click **X** to hide the frame (also toggled via **Nearby enemy frame** in Settings).
@@ -70,16 +80,19 @@ An always-visible floating frame lists detected enemy players nearby:
 
 ## Claiming extra rewards
 
-Kenshokin tracks confirmed combat-log kills, awards Beri, and handles claim mail on its own. However, to automatically claim extra rewards in **BankaiHub** or **WantedDeadOrDead**:
-- **WantedDeadOrDead**: Must be installed and enabled (no guild membership required; Wanted signs its own claim records).
-- **BankaiHub**: Must be installed and enabled **and** you must be a member of the guild (BankaiHub requires guild-link signatures for channel claims).
-- **HeadHunter**: No install or guild membership required to import live gold bounty posts (`HeadHunterSync` / `HeadHunterSync2` `HH1:` broadcasts). To also import **past** posts saved before login, `HeadHunter` should be installed and enabled.
+Kenshokin tracks confirmed combat-log kills, awards Beri, and handles claim mail on its own. However, to automatically claim extra rewards in **Bankai Hub** or **Wanted: Dead or... Dead**:
+- **Wanted: Dead or... Dead**: Must be installed and enabled (no guild membership required; Wanted signs its own claim records).
+- **Bankai Hub**: Must be installed and enabled **and** you must be a member of the guild (Bankai Hub requires guild-link signatures for channel claims).
+- **HeadHunter - Wanted: Dead or Alive**: No install or guild membership required to import live gold bounty posts (`HeadHunterSync` / `HeadHunterSync2` `HH1:` broadcasts). To also import **past** posts saved before login, HeadHunter should be installed and enabled.
 
 ## Recommended companion addon settings
 
-You can apply all of these automatically by clicking **Set 3rd-party settings** in Kenshokin's **Settings** tab (which updates settings in third-party addons `WantedDeadOrDead` and `HeadHunter`; run `/reload` if `HeadHunter` is installed).
+You can apply all of these automatically by clicking **Set 3rd-party settings** in Kenshokin's **Settings** tab (which updates settings in third-party addons Wanted: Dead or... Dead, Bankai Hub, and HeadHunter - Wanted: Dead or Alive; run `/reload` if HeadHunter is installed).
 
-### WantedDeadOrDead
+### Bankai Hub
+- **Settings -> Enemy list**: off
+
+### Wanted: Dead or... Dead
 - **Alerts -> Enemy Detection**: Open the nearby window when an enemy appears: off
 - **Alerts -> Alerts**: Alert for: Nothing, Alert sounds: off, Stealth alarm: off
 - **Alerts -> Cards**: Show a card when a player kills you: off, Show calling cards: off
@@ -93,7 +106,10 @@ You can apply all of these automatically by clicking **Set 3rd-party settings** 
 - **Sharing and Display -> Kill proof and check**: Take a proof screenshot when I kill a bounty target: off
 - **Sharing and Display -> Maps**: Current stats on the map: off
 
-### HeadHunter
+### Bankai Hub
+- **Settings -> Enemy list**: off
+
+### HeadHunter - Wanted: Dead or Alive
 - **General -> Alerts**: Alerts: off, Alert sound: off, Popup: off, Bully and Deadbeat alerts: off, Duel spot alerts: off
 - **General -> HeadHunterSync**: Screenshots of my PvP deaths and catches: off, Relay for other HeadHunters: on
 - **Display -> Display**: PvP areas and WANTED skulls on the map: on, WANTED line on enemy tooltips: off, Show organizer marks: off, Show HeadHunter marks: off, Show bully and Deadbeat marks: off, Show gold bounty marks: off, Minimap button: on

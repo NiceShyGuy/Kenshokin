@@ -5,7 +5,7 @@ local S = ns.SettingsUI
 local BOOLS = {
   popup = true, popupFlash = true, spyBridge = true, guildSync = true, guildDiscovery = true,
   groupSync = true, sound = true, flash = true, heatMap = true, bankaiChannel = true,
-  bankaiLanes = true, shareSightings = true, privacyCoords = true, nearby = true, proofShots = true, disableWantedNearby = true,
+  bankaiLanes = true, shareSightings = true, privacyCoords = true, nearby = true, proofShots = true, disableWantedNearby = true, disableBankaiEnemyList = true,
 }
 S.SOUNDS = {
   { id = 8959, name = "Raid Warning" },
@@ -53,6 +53,9 @@ function S.Set(key, value)
   end
   if key == "disableWantedNearby" then
     if ns.WantedAdapter and ns.WantedAdapter.SyncNearbyWindow then ns.WantedAdapter.SyncNearbyWindow() end
+  elseif key == "disableBankaiEnemyList" then
+    local scout = _G.BankaiHub and _G.BankaiHub.Scout
+    if scout and type(scout.Set) == "function" then pcall(scout.Set, value ~= true) end
   end
   if key == "heatMap" then
     if ns.MapBlizzard then
@@ -162,6 +165,14 @@ function S.ApplyRecommendedAddonSettings()
     if kdb and kdb.settings then kdb.settings.disableWantedNearby = true end
     if ns.WantedAdapter and ns.WantedAdapter.SyncNearbyWindow then ns.WantedAdapter.SyncNearbyWindow() end
     applied[#applied + 1] = "WantedDeadOrDead"
+  end
+
+  local hub = _G.BankaiHub
+  if type(_G.BankaiHubDB) == "table" and hub and hub.Scout and type(hub.Scout.Set) == "function" then
+    local kdb = ns.DB and ns.DB.Get and ns.DB.Get()
+    local disabled = kdb and kdb.settings and kdb.settings.disableBankaiEnemyList == true
+    local ok = pcall(hub.Scout.Set, disabled ~= true)
+    if ok then applied[#applied + 1] = "Bankai Hub" end
   end
 
   local hh = _G.HeadHunter_DB

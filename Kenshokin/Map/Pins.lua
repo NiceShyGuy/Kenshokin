@@ -86,7 +86,7 @@ local function onPinEnter(self)
   local r, g, b = classColor(info.class or cell.class)
   GameTooltip:SetText(info.name or "Unknown target", r, g, b)
   if info.guild and info.guild ~= "" then
-    GameTooltip:AddLine("<" .. tostring(info.guild) .. ">", 0.72, 0.78, 0.85)
+    GameTooltip:AddLine("<" .. tostring(info.guild) .. ">", 0.25, 1, 0.25)
   end
   local desc = {}
   if info.level and info.level > 0 then

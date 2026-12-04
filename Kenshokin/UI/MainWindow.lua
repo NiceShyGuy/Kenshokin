@@ -556,6 +556,7 @@ end)
 attachTip(nearbyCB, "Nearby enemy frame", "Show the floating nearby enemy player tracker with class colors, levels, skull markers, and target warnings.")
 
 addToggle("Hide WantedDeadOrDead nearby window", "disableWantedNearby", 420, -110, "Keep the WantedDeadOrDead nearby window hidden so it does not overlap Kenshokin's Nearby frame.")
+addToggle("Turn off Bankai Hub enemy list", "disableBankaiEnemyList", 14, -142, "Bankai Hub -> Settings -> Enemy list: off.")
 
 local dumpBtn = makeBtn(settingsCard, "Dump", 110, 28, function()
   if ns.Commands and ns.Commands.DumpText then M.ShowCopy(ns.Commands.DumpText()) end
@@ -613,7 +614,7 @@ recSettingsBtn:SetScript("OnEnter", function(self)
   if not _G.GameTooltip then return end
   _G.GameTooltip:SetOwner(self, "ANCHOR_TOP")
   _G.GameTooltip:SetText("Recommended 3rd-party addon settings", 1, 0.82, 0.2)
-  _G.GameTooltip:AddLine("Updates settings in third-party companion addons (WantedDeadOrDead and HeadHunter) to avoid duplicate alerts/popups.", 1, 1, 1, true)
+  _G.GameTooltip:AddLine("Updates settings in WantedDeadOrDead, Bankai Hub, and HeadHunter to avoid duplicate alerts/popups and enemy lists.", 1, 1, 1, true)
   _G.GameTooltip:Show()
 end)
 recSettingsBtn:SetScript("OnLeave", function()
@@ -887,7 +888,7 @@ local function updateDetailText()
   local locPart = loc ~= "" and ("  ·  Seen: " .. loc) or ""
   local target = ns.Targets and ns.Targets.Get and ns.Targets.Get(r.targetKey)
   local lvlTag = (ns.Theme and ns.Theme.LevelTag and target and ns.Theme.LevelTag(target.level)) or ""
-  local guildPart = (target and target.guild and target.guild ~= "") and (" <" .. target.guild .. ">") or ""
+  local guildPart = (target and target.guild and target.guild ~= "") and (" |cff4fd36b<" .. target.guild .. ">|r") or ""
   local s = target and target.lastSighting
   local layerPart = (type(s) == "table" and s.layer and s.layer ~= "") and ("  ·  Layer " .. tostring(s.layer)) or ""
   local killed = r.state == "claimed" or (ns.Payments and ns.Payments.HasConfirmedKill and ns.Payments.HasConfirmedKill(r.targetKey))
@@ -1016,7 +1017,7 @@ function M.RefreshBounties()
         entry = entry,
         class = target and target.class or nil,
         selected = isSel,
-        left = string.format("%s%s%s  —  %s%s%s%s%s", lvlTag, r.target, guildPart, r.poster or "Unknown", locPart, killedTag, mailTag, trackedTag),
+        left = string.format("%s%s|cff4fd36b%s|r  —  %s%s%s%s%s", lvlTag, r.target, guildPart, r.poster or "Unknown", locPart, killedTag, mailTag, trackedTag),
         right = string.format("%d Beri  ·  %s", entry.beri or 0, ns.Theme.Reward(r)),
       }
     end
