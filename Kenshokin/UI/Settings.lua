@@ -168,12 +168,7 @@ function S.ApplyRecommendedAddonSettings()
   end
 
   local hub = _G.BankaiHub
-  if type(_G.BankaiHubDB) == "table" and hub and hub.Scout and type(hub.Scout.Set) == "function" then
-    local kdb = ns.DB and ns.DB.Get and ns.DB.Get()
-    local disabled = kdb and kdb.settings and kdb.settings.disableBankaiEnemyList == true
-    local ok = pcall(hub.Scout.Set, disabled ~= true)
-    if ok then applied[#applied + 1] = "Bankai Hub" end
-  end
+  -- Bankai Hub has no cross-addon Lua namespace; cannot safely set its internal Scout toggle.
 
   local hh = _G.HeadHunter_DB
   if type(hh) == "table" and type(hh.settings) == "table" then
@@ -207,7 +202,7 @@ function S.ApplyRecommendedAddonSettings()
   end
 
   if #applied == 0 then
-    return false, "Neither WantedDeadOrDead nor HeadHunter is loaded."
+    return false, "No supported companion settings API is available."
   end
   local msg = "Applied recommended settings for " .. table.concat(applied, ", ") .. "."
   if _G.HeadHunter_DB then msg = msg .. " Run /reload to apply all HeadHunter changes." end

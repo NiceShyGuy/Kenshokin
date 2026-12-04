@@ -336,7 +336,7 @@ local function scanUnit(unit)
   storeSighting(entry)
   markSkullIfBounty(unit, key)
 
-  if targetingMe then
+  if targetingMe and ns.Bounties and ns.Bounties.ForTarget and ns.Bounties.ForTarget(key) then
     lastTargetingName = name
     if warnBanner then
       warnBanner:SetText("TARGETING YOU: " .. name)
@@ -355,6 +355,7 @@ local function scanUnit(unit)
     end
   elseif lastTargetingName == name then
     lastTargetingName = nil
+    if warnBanner then warnBanner:Hide() end
   end
   N.Refresh()
 end

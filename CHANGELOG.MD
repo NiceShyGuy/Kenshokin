@@ -1,7 +1,18 @@
 # Change Log
 
+## 0.1.3
+
+- Restricted heat-map pins and aggregates to active bounty targets; unrelated enemy sightings no longer appear.
+
+## 0.1.2
+
+- Bounty sightings update the board/map without popup or sound; Nearby targeting warnings and sounds are limited to bounty targets.
+- Fixed Nearby player detection when `UnitIsEnemy` has no result; safely handle restricted targeting values.
+- Added optional outbound gold-bounty posting to WantedDeadOrDead when target GUID and its eligibility checks permit. HeadHunter and Bankai Hub remain import-only; no supported cross-addon post API.
+
 ## 0.1.1
 
+- Bounty sightings now update board/map only; disabled bounty-spotted popups and sounds. Nearby targeting warnings/sounds apply only when the nearby enemy is a bounty target.
 - Fixed Nearby detection so valid player units remain listed when `UnitIsEnemy` has no faction result; safely ignore restricted targeting values.
 - Added optional outbound posting of locally created gold bounties to WantedDeadOrDead when a known player GUID and Wanted eligibility checks permit it; HeadHunter and Bankai Hub remain import-only because neither exposes a supported cross-addon posting API.
 - Guild names now display green in heat-map pin tooltips, Bounty Board rows, and selected bounty details.

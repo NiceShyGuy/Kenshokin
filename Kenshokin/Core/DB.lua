@@ -39,7 +39,7 @@ local function defaults(settings)
     unverified = "grey", popup = true, spyBridge = true, sync = true, sort = "beri",
     guildSync = false, guildDiscovery = false, groupSync = true, sound = true, soundID = 8959, flash = true,
     heatMap = true, mapWindow = "30d", bankaiChannel = true, bankaiLanes = true,
-    shareSightings = true, privacyCoords = false, sawIntro = false, nearby = true, proofShots = true, disableWantedNearby = true, disableBankaiEnemyList = false,
+    shareSightings = true, privacyCoords = false, sawIntro = false, nearby = true, proofShots = true, disableWantedNearby = true, disableBankaiEnemyList = true,
   }
   for key, value in pairs(values) do
     if settings[key] == nil then settings[key] = value end

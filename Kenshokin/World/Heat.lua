@@ -15,7 +15,8 @@ function ns.Heat.ForMap(mapID, window)
   local points, now, limit = {}, ns.Util.Now(), windowSeconds(window or (ns.DB.Get() and ns.DB.Get().settings.mapWindow) or "30d")
   for tkey, target in pairs(ns.DB.Get().targets) do
     local isEnemy = not (ns.Util and ns.Util.IsEnemyTarget) or ns.Util.IsEnemyTarget(target)
-    if isEnemy then
+    local hasActiveBounty = ns.Bounties and ns.Bounties.ForTarget and ns.Bounties.ForTarget(tkey)
+    if isEnemy and hasActiveBounty then
       for _, sighting in ipairs(target.sightings or {}) do
         local age = now - (tonumber(sighting.t) or 0)
         if sighting.mapID == mapID and type(sighting.x) == "number" and type(sighting.y) == "number" and age >= 0 and age <= limit then

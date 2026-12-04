@@ -64,7 +64,16 @@ local function playCue()
   if settings.flash and UIFrameFlash then pcall(UIFrameFlash, frame, 0.2, 0.2, 0.6, false, 0, 0) end
 end
 
-function P.Show(target, sighting)
+function P.Show()
+  return
+end
+
+-- Legacy popup implementation retained but intentionally disconnected from bounty spotting.
+local function showLegacy(target, sighting)
+  return
+end
+
+local function unusedLegacyPopup(target, sighting)
   local settings = ns.DB.Get() and ns.DB.Get().settings
   if not target or not sighting or not settings or settings.popup == false then return end
   if InCombatLockdown and InCombatLockdown() then

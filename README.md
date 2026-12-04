@@ -60,9 +60,11 @@ On the World Map and OpenMap, each target's latest sighting renders as a class-c
 
 Kenshokin records level, class, race, and guild when it spots a target, when you post a bounty, and from Wanted: Dead or... Dead and HeadHunter - Wanted: Dead or Alive saved data on load and reload. Guild names are sent with sightings to companions that accept them (Wanted: Dead or... Dead, HeadHunter - Wanted: Dead or Alive where available); sightings for your own faction are never pushed to companions or other Kenshokin users.
 
+Only active bounty targets appear as map pins; ordinary enemy sightings are excluded.
+
 ## Nearby tracker
 
-An always-visible floating frame lists detected enemy players nearby. Player detection uses unit identity and faction APIs; when the client cannot determine faction, valid nearby player units are still listed:
+An always-visible floating frame lists detected enemy players nearby. Player detection uses unit identity and faction APIs; when the client cannot determine faction, valid nearby player units are still listed. Bounty sightings update the board and map only—no bounty-spotted popup or sound:
 - Bounty targets are marked with a skull icon in the list and a skull raid marker over their head in the wild.
 - An enemy targeting you triggers a single `TARGETING YOU: <FullName>` warning and alert sound.
 - Left-click a row to target that player with a secure `/targetexact` macro. During combat the row list keeps the names it had when combat started, so a click always targets the name shown.

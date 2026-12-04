@@ -90,6 +90,16 @@ local function makeBtn(parent, label, w, h, fn, accent)
   b.label:SetPoint("CENTER")
   b.label:SetText(label)
   b.label:SetTextColor(accent and C.gold[1] or C.text[1], accent and C.gold[2] or C.text[2], accent and C.gold[3] or C.text[3])
+  b:SetScript("OnMouseDown", function(self)
+    if self._disabled then return end
+    self:SetBackdropColor(0.32, 0.24, 0.10, 1)
+    self.label:SetPoint("CENTER", 1, -1)
+  end)
+  b:SetScript("OnMouseUp", function(self)
+    self.label:SetPoint("CENTER", 0, 0)
+    local bg = self._accent and { 0.24, 0.17, 0.06, 0.95 } or C.card
+    self:SetBackdropColor(bg[1], bg[2], bg[3], bg[4])
+  end)
   b:SetScript("OnEnter", function(self)
     if self._disabled then return end
     self:SetBackdropBorderColor(C.gold[1], C.gold[2], C.gold[3], 1)
@@ -556,7 +566,7 @@ end)
 attachTip(nearbyCB, "Nearby enemy frame", "Show the floating nearby enemy player tracker with class colors, levels, skull markers, and target warnings.")
 
 addToggle("Hide WantedDeadOrDead nearby window", "disableWantedNearby", 420, -110, "Keep the WantedDeadOrDead nearby window hidden so it does not overlap Kenshokin's Nearby frame.")
-addToggle("Turn off Bankai Hub enemy list", "disableBankaiEnemyList", 14, -142, "Bankai Hub -> Settings -> Enemy list: off.")
+-- Bankai Hub enemy-list toggle is applied by the 3rd-party settings button.
 
 local dumpBtn = makeBtn(settingsCard, "Dump", 110, 28, function()
   if ns.Commands and ns.Commands.DumpText then M.ShowCopy(ns.Commands.DumpText()) end
