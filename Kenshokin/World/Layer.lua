@@ -149,7 +149,7 @@ function L.NoteLayer(id, zone, source, sender, ts)
   if not clean then return nil end
   local now = ns.Util and ns.Util.Now and ns.Util.Now() or time()
   local t = tonumber(ts) or now
-  if now - t > L.LAYER_TTL then return nil end
+  if t > now + 300 or now - t > L.LAYER_TTL then return nil end
   local z = (type(zone) == "string" and zone ~= "" and zone ~= "-") and zone or zoneText() or "Unknown"
   local lk = tostring(L.Key(clean))
   local myKey = ns.Util and ns.Util.PlayerKey and ns.Util.PlayerKey() or nil
@@ -169,6 +169,11 @@ function L.NoteLayer(id, zone, source, sender, ts)
   end
   if sk and sk ~= myKey then
     entry.peers[sk] = now
+  end
+  if (source == "local" or source == "layerswap") and ns.Transport and ns.Transport.Send then
+    local mapID = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player") or 0
+    ns.Transport.Send("LAYER", { clean, tonumber(mapID) or 0, z, t })
+    if ns.Transport.Flush then ns.Transport.Flush() end
   end
   return entry
 end
@@ -265,12 +270,14 @@ function L.BroadcastCurrent(force)
   local id, z = L.CurrentID()
   if not id then return false end
   local now = GetTime and GetTime() or 0
-  if not force and id == lastBroadcastID and z == lastBroadcastZone and now - lastBroadcastAt < 120 then
+  local changed = id ~= lastBroadcastID or z ~= lastBroadcastZone
+  if not force and not changed and now - lastBroadcastAt < 120 then
     return false
   end
   lastBroadcastID, lastBroadcastZone, lastBroadcastAt = id, z, now
   local mapID = C_Map and C_Map.GetBestMapForUnit and select(2, pcall(C_Map.GetBestMapForUnit, "player")) or 0
   ns.Transport.Send("LAYER", { id, tonumber(mapID) or 0, z or "-", ns.Util.Now() })
+  if changed then ns.Transport.Flush() end
   return true
 end
 

@@ -900,7 +900,13 @@ local function updateDetailText()
   local lvlTag = (ns.Theme and ns.Theme.LevelTag and target and ns.Theme.LevelTag(target.level)) or ""
   local guildPart = (target and target.guild and target.guild ~= "") and (" |cff4fd36b<" .. target.guild .. ">|r") or ""
   local s = target and target.lastSighting
-  local layerPart = (type(s) == "table" and s.layer and s.layer ~= "") and ("  ·  Layer " .. tostring(s.layer)) or ""
+  local layerValue = type(s) == "table" and s.layer or nil
+  if (not layerValue or layerValue == "") and ns.Layer and ns.Layer.CurrentID then
+    local currentID, currentZone = ns.Layer.CurrentID()
+    local sightingZone = s and (s.zoneName or s.zone)
+    if currentID and (not sightingZone or sightingZone == "" or sightingZone == currentZone) then layerValue = currentID end
+  end
+  local layerPart = layerValue and layerValue ~= "" and (" · Layer " .. tostring(layerValue)) or ""
   local killed = r.state == "claimed" or (ns.Payments and ns.Payments.HasConfirmedKill and ns.Payments.HasConfirmedKill(r.targetKey))
   local status = killed and "KILLED" or r.state
   local mailPart = r.mailPrepared and "  ·  Mail prepared" or ""

@@ -224,7 +224,7 @@ local function importReports(reports)
       local mapID = tonumber(r.mapID or r.zone)
       if type(r.killer) == "table" and (r.killer.name or r.killer.key) then
         if ns.Sightings.RecordExternal(r.killer.name or r.killer.key, {
-          t = r.t, mapID = mapID, x = r.x, y = r.y, by = by,
+          t = r.t, mapID = mapID, x = r.x, y = r.y, coordScale = "percent", by = by,
           class = r.killer.class, level = r.killer.level, race = r.killer.race, guild = r.killer.guild,
           guid = r.killer.guid, source = "HeadHunter",
         }) then count = count + 1 end
@@ -233,7 +233,7 @@ local function importReports(reports)
         for _, assist in ipairs(r.assists) do
           if type(assist) == "table" and (assist.name or assist.key) then
             if ns.Sightings.RecordExternal(assist.name or assist.key, {
-              t = r.t, mapID = mapID, x = r.x, y = r.y, by = by,
+              t = r.t, mapID = mapID, x = r.x, y = r.y, coordScale = "percent", by = by,
               class = assist.class, level = assist.level, race = assist.race, guild = assist.guild,
               guid = assist.guid, source = "HeadHunter",
             }) then count = count + 1 end

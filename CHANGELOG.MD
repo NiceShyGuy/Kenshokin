@@ -1,5 +1,11 @@
 # Change Log
 
+## 0.1.6
+
+- Import and merge latest bounty sightings from BankaiHub, HeadHunter, WantedDeadOrDead, and Kenshokin; newest timestamps control board details and heat-map position. Existing bounty compatibility retained.
+- Normalize imported addon percentage coordinates before map placement.
+- Import BankaiHub target level and guild from exact-name profile or roster matches when available.
+
 ## 0.1.5
 
 - Deferred map-overlay redraws until after the World Map opens; skipped hidden-map redraws and canceled queued OpenMap redraws when closing the map.
