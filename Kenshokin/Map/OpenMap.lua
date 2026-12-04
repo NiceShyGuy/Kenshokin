@@ -35,7 +35,10 @@ local function overlay()
   M.overlay:SetAllPoints(parent)
   M.overlay:EnableMouse(false)
   M.pins = { markers = {} }
-  M.overlay:SetScript("OnUpdate", function(self)
+  M.overlay:SetScript("OnUpdate", function(self, elapsed)
+    self._scaleElapsed = (self._scaleElapsed or 0) + (elapsed or 0)
+    if self._scaleElapsed < 0.25 then return end
+    self._scaleElapsed = 0
     local api = M.api
     if api and M.Stitched() then
       local host = WorldMapFrame and ns.Pins and ns.Pins.MapID and ns.Pins.MapID(WorldMapFrame)
@@ -67,6 +70,7 @@ local function draw()
   end
   local frame = overlay()
   if not frame then return end
+  if ns.MapBlizzard and ns.MapBlizzard.provider then ns.Pins.Clear(ns.MapBlizzard.provider) end
   local settings = ns.DB.Get() and ns.DB.Get().settings or {}
   if settings.heatMap == false then
     frame:Hide()

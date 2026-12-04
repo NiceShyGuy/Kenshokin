@@ -1,5 +1,9 @@
 # Change Log
 
+## 0.1.4
+
+- Reduced map redraw overhead: stitched-map mode skips redundant Blizzard pin refreshes; OpenMap scale checks are throttled to 0.25 seconds.
+
 ## 0.1.3
 
 - Restricted heat-map pins and aggregates to active bounty targets; unrelated enemy sightings no longer appear.

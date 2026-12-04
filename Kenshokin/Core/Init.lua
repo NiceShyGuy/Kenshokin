@@ -1,5 +1,5 @@
 local addonName, ns = ...
-ns.name, ns.version = addonName, "0.1.3"
+ns.name, ns.version = addonName, "0.1.4"
 local frame = CreateFrame("Frame")
 ns.frame = frame
 for _, event in ipairs({
