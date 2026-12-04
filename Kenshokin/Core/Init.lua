@@ -1,5 +1,5 @@
 local addonName, ns = ...
-ns.name, ns.version = addonName, "0.1.4"
+ns.name, ns.version = addonName, "0.1.5"
 local frame = CreateFrame("Frame")
 ns.frame = frame
 for _, event in ipairs({
@@ -21,7 +21,8 @@ local REFRESH_EVERY = 60
 
 local function refreshTick()
   pollAdapters()
-  if ns.MainWindow and ns.MainWindow.RefreshBounties then ns.MainWindow.RefreshBounties() end
+  if ns.Bounties and ns.Bounties.Sweep then ns.Bounties.Sweep() end
+  if ns.MainWindow and ns.MainWindow.RefreshBounties and ns.MainWindow.frame and ns.MainWindow.frame:IsShown() then ns.MainWindow.RefreshBounties() end
 end
 
 local function startTicker()

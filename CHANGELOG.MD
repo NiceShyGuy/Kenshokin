@@ -1,5 +1,11 @@
 # Change Log
 
+## 0.1.5
+
+- Deferred map-overlay redraws until after the World Map opens; skipped hidden-map redraws and canceled queued OpenMap redraws when closing the map.
+- Reduced heat-map filtering cost by building the active-bounty target lookup once per aggregation instead of rescanning bounty reports for every target.
+- Removed full bounty-expiration sweeps from Board list reads; expiration sweeping now runs on the periodic refresh, and the closed Board no longer refreshes every tick.
+
 ## 0.1.4
 
 - Reduced map redraw overhead: stitched-map mode skips redundant Blizzard pin refreshes; OpenMap scale checks are throttled to 0.25 seconds.

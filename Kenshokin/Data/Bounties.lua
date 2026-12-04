@@ -204,13 +204,12 @@ end
 function B.ForTarget(key)
   local now = ns.Util.Now()
   for _, report in pairs(ns.DB.Get().reports) do
-    if report.targetKey == key and active(report, now) then return true end
+    if report.targetKey == key and active(report, now) then return report end
   end
-  return false
+  return nil
 end
 
 function B.List()
-  B.Sweep()
   local out, now = {}, ns.Util.Now()
   for _, report in pairs(ns.DB.Get().reports) do
     if active(report, now) then out[#out + 1] = report end

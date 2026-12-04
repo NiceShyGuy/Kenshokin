@@ -60,7 +60,7 @@ On the World Map and OpenMap, each target's latest sighting renders as a class-c
 
 Kenshokin records level, class, race, and guild when it spots a target, when you post a bounty, and from Wanted: Dead or... Dead and HeadHunter - Wanted: Dead or Alive saved data on load and reload. Guild names are sent with sightings to companions that accept them (Wanted: Dead or... Dead, HeadHunter - Wanted: Dead or Alive where available); sightings for your own faction are never pushed to companions or other Kenshokin users.
 
-Map redraw work is throttled to reduce map-open overhead. Only active bounty targets appear as map pins; ordinary enemy sightings are excluded.
+Only active bounty targets appear as map pins; ordinary enemy sightings are excluded.
 
 ## Nearby tracker
 
