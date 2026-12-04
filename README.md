@@ -85,6 +85,7 @@ You can apply all of these automatically by clicking **Set 3rd-party settings** 
 - **Alerts -> Cards**: Show a card when a player kills you: off, Show calling cards: off
 - **Alerts -> When an enemy targets you**: Show a TARGETED warning: off
 - **Alerts -> Sounds**: Enemy: None, KoS and bounty: None, Stealth: None, Targeted: None
+- **World PvP -> Hotspots**: Rising-zone alerts: off
 - **Nearby Window -> Window**: Window background: 25%, Window Size: 80%, Hide it after no enemies for: 10m
 - **Nearby Window -> Rows**: Row layout: Always compact, Show in each row: None
 - **Sharing and Display -> Sharing**: Alert me when others see a KoS or bounty target: off

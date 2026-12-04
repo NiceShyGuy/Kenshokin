@@ -1,5 +1,10 @@
 # Change Log
 
+## 0.1.1
+
+- **Set 3rd-party settings** now also turns off `WantedDeadOrDead` **World PvP -> Hotspots -> Rising-zone alerts** (`settings.detect.risingAlerts = false`).
+- Bumped the addon version to `0.1.1`.
+
 ## 0.1.0
 
 - Added a 60-second background refresh ticker that polls `WantedDeadOrDead`, `HeadHunter`, and `BankaiHub` and repaints the Bounty Board (`Last seen` ages, open state, detail bar) without opening the Board tab.

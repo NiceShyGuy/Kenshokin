@@ -148,6 +148,7 @@ function S.ApplyRecommendedAddonSettings()
     for _, key in ipairs(WANTED_NEARBY_ITEMS) do n[key] = nil end
     d.sharedAlerts = false
     d.mapPins = false
+    d.risingAlerts = false
     ws.showTools = false
     ws.proofShots = false
     ws.statsMap = false
