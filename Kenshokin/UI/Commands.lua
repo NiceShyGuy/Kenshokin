@@ -109,6 +109,10 @@ function ns.Commands.Run(text)
     print(ns.DB.Import(rest) and "Kenshokin: data imported." or "Kenshokin: invalid export string.")
   elseif command == "phase0" then
     print("Kenshokin phase0:\n" .. ns.Commands.Phase0Text())
+  elseif command == "test" and extra == "tracker" then
+    if ns.Nearby and ns.Nearby.SetTestTracker then
+      ns.Nearby.SetTestTracker(rest:lower() ~= "tracker off")
+    end
   elseif command == "dump" then
     print(ns.Commands.DumpText())
   else

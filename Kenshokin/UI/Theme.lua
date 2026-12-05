@@ -47,3 +47,10 @@ function T.LevelTag(level)
   local r, g, b = T.DifficultyColor(level)
   return string.format("|cff%02x%02x%02x[%d]|r ", math.floor(r * 255 + 0.5), math.floor(g * 255 + 0.5), math.floor(b * 255 + 0.5), level)
 end
+
+function T.Font(region, size, flags)
+  if not region or not region.SetFont then return region end
+  local path = STANDARD_TEXT_FONT or (GameFontNormal and select(1, GameFontNormal:GetFont())) or "Fonts\\FRIZQT__.TTF"
+  region:SetFont(path, size or 12, flags or "")
+  return region
+end

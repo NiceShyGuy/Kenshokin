@@ -1,5 +1,12 @@
 # Change Log
 
+## 0.1.8
+
+- Added the optional tracking arrow for your current target or a recent enemy targeting you; the beta setting is off by default.
+- Improved arrow bearings using live unit world positions, player facing, and map-axis geometry; `/kk test tracker` now forces a visible preview, with `/kk test tracker off` to disable it.
+- Fixed the targeting-arrow checkbox layout and shortened the proof-screenshot and Wanted nearby-window labels.
+- Nearby rows for enemies targeting you retain the red background and show the enemy's class-colored name when available.
+
 ## 0.1.7
 
 - Reduced map-button stutters by caching stitched heat-map data across target selections and separating selected-target highlighting from aggregation.

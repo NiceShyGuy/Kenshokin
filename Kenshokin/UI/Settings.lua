@@ -6,6 +6,7 @@ local BOOLS = {
   popup = true, popupFlash = true, spyBridge = true, guildSync = true, guildDiscovery = true,
   groupSync = true, sound = true, flash = true, heatMap = true, bankaiChannel = true,
   bankaiLanes = true, shareSightings = true, privacyCoords = true, nearby = true, proofShots = true, disableWantedNearby = true, disableBankaiEnemyList = true,
+  targetArrow = true,
 }
 S.SOUNDS = {
   { id = 8959, name = "Raid Warning" },

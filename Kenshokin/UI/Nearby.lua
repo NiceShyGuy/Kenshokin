@@ -12,11 +12,20 @@ local BACKDROP = {
 
 local live = {}
 local frame, titleText, warnBanner, listBtn, clearBtn, closeBtn
-local dirArrow, dirText
+local listScroll, listChild, explicitHeight
+local arrowFrame, arrowRing, arrowTex, arrowLabel
+local testTracker = false
 local statsFrame, statsSearch, statsRows, statsSort, statsAsc = nil, nil, {}, "lastSeen", false
 local rows = {}
 local lastTargetingName, lastLossAt = nil, 0
-local atan2 = math.atan2 or function(y, x) return math.atan(y, x) end
+local atan2 = math.atan2 or function(y, x)
+  if x > 0 then return math.atan(y / x) end
+  if x < 0 then return math.atan(y / x) + (y >= 0 and math.pi or -math.pi) end
+  if y > 0 then return math.pi / 2 end
+  if y < 0 then return -math.pi / 2 end
+  return 0
+end
+local mapGeometry, mapGeometryRetryAt = {}, {}
 
 local function skin(f, bg, border)
   f:SetBackdrop(BACKDROP)
@@ -48,13 +57,7 @@ local function targetMacro(fullName)
   }, "\n")
 end
 
-local function plateUnit(plate)
-  local unit = plate and (plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit))
-  if type(unit) ~= "string" or ns.Util.IsSecret(unit) then return nil end
-  return unit
-end
-
--- Points the arrow at the enemy who is targeting you, following the nameplate on screen.
+-- Finds recent enemies targeting the player from scanned unit tokens.
 local function recentTargeter()
   local now = ns.Util.Now()
   for _, entry in pairs(live) do
@@ -69,53 +72,172 @@ local function platesShown()
   return not ok or on ~= false
 end
 
-local function updateDirection()
-  if not dirArrow or not frame or not frame:IsShown() then return end
-  local plates = C_NamePlate and C_NamePlate.GetNamePlates and C_NamePlate.GetNamePlates()
-  if type(plates) ~= "table" then plates = {} end
-  local sw, sh = UIParent:GetWidth(), UIParent:GetHeight()
-  local uiScale = UIParent:GetEffectiveScale() or 1
-  local best, bestScore, bestWanted
-  for _, plate in ipairs(plates) do
-    local unit = plateUnit(plate)
-    if unit and plate:IsShown() and UnitExists(unit) and UnitIsPlayer(unit) and UnitIsEnemy("player", unit) then
-      local targeting = UnitIsUnit(unit .. "target", "player")
-      if not ns.Util.IsSecret(targeting) and targeting == true then
-        local cx, cy = plate:GetCenter()
-        if not ns.Util.IsSecret(cx) and not ns.Util.IsSecret(cy) and type(cx) == "number" and type(cy) == "number" then
-          local factor = (plate:GetEffectiveScale() or 1) / uiScale
-          local ux, uy = cx * factor - sw / 2, cy * factor - sh / 2
-          local score = ux * ux + uy * uy
-          local wanted = lastTargetingName ~= nil and ns.Util.FullUnitName(unit) == lastTargetingName
-          if not best or (wanted and not bestWanted) or (wanted == bestWanted and score < bestScore) then
-            best, bestScore, bestWanted = { dx = ux, dy = math.max(0, uy) }, score, wanted
-          end
-        end
+local function levelDifficultyHex(level)
+  local lvl = tonumber(level) or 0
+  if lvl <= 0 then return "ffff1a1a", "??" end
+  local c
+  if type(_G.GetQuestDifficultyColor) == "function" then
+    local ok, res = pcall(_G.GetQuestDifficultyColor, lvl)
+    if ok and type(res) == "table" and res.r then c = res end
+  elseif type(_G.GetCreatureDifficultyColor) == "function" then
+    local ok, res = pcall(_G.GetCreatureDifficultyColor, lvl)
+    if ok and type(res) == "table" and res.r then c = res end
+  end
+  if not c then
+    local me = (_G.UnitLevel and _G.UnitLevel("player")) or 60
+    local diff = lvl - me
+    local green = (type(_G.GetQuestGreenRange) == "function" and _G.GetQuestGreenRange()) or 7
+    if diff >= 5 then c = { r = 1.0, g = 0.1, b = 0.1 }
+    elseif diff >= 3 then c = { r = 1.0, g = 0.5, b = 0.25 }
+    elseif diff >= -2 then c = { r = 1.0, g = 1.0, b = 0.0 }
+    elseif diff >= -green then c = { r = 0.25, g = 0.75, b = 0.25 }
+    else c = { r = 0.5, g = 0.5, b = 0.5 } end
+  end
+  local hex = string.format("ff%02x%02x%02x", math.floor((c.r or 1) * 255), math.floor((c.g or 1) * 255), math.floor((c.b or 1) * 255))
+  return hex, tostring(lvl)
+end
+
+local ROLE_PRIORITY = {
+  PRIEST = 1, PALADIN = 1, SHAMAN = 1, DRUID = 1,
+  MAGE = 2, WARLOCK = 2, HUNTER = 2, ROGUE = 2,
+  WARRIOR = 3,
+}
+
+local function targetUnit(unit)
+  if not (UnitExists and UnitExists(unit)) then return nil end
+  local name = (ns.Util and ns.Util.FullUnitName and ns.Util.FullUnitName(unit)) or (UnitName and UnitName(unit))
+  if type(name) ~= "string" or name == "" then return nil end
+  local class
+  if UnitClass then
+    local _, className = UnitClass(unit)
+    class = className
+  end
+  local level = UnitLevel and tonumber(UnitLevel(unit)) or 0
+  local isTargetingPlayer = UnitIsUnit and UnitIsUnit(unit .. "target", "player")
+  return {
+    name = name,
+    level = level > 0 and level or nil,
+    class = class,
+    targetingMe = not ns.Util.IsSecret(isTargetingPlayer) and isTargetingPlayer == true,
+    unit = unit,
+  }
+end
+
+local function pickTargetingEnemy()
+  if testTracker then return targetUnit("target") end
+  local currentTarget = targetUnit("target")
+  if currentTarget then return currentTarget end
+
+  local now = ns.Util.Now()
+  local best, bestPrio, bestSeen = nil, 99, -1
+  for _, entry in pairs(live) do
+    if entry.targetingMe and now - (entry.lastSeen or 0) <= LIVE_TTL then
+      local prio = ROLE_PRIORITY[entry.class] or 2
+      local seen = entry.lastSeen or 0
+      if prio < bestPrio or (prio == bestPrio and seen > bestSeen) then
+        best, bestPrio, bestSeen = entry, prio, seen
       end
     end
   end
-  if not best then
-    if platesShown() and recentTargeter() then
-      dirArrow:SetRotation(math.pi)
-      dirText:SetText("Behind")
-      dirArrow:Show()
-      dirText:Show()
-    else
-      dirArrow:Hide()
-      dirText:Hide()
+  return best
+end
+
+local function getMapGeometry(mapID)
+  if mapGeometry[mapID] then return mapGeometry[mapID] end
+  local now = GetTime and GetTime() or 0
+  if (mapGeometryRetryAt[mapID] or 0) > now then return nil end
+  mapGeometryRetryAt[mapID] = now + 1
+  if not (C_Map and C_Map.GetWorldPosFromMapPos and CreateVector2D) then return nil end
+
+  local function worldPoint(x, y)
+    local point = CreateVector2D(x, y)
+    local ok, continent, pos = pcall(C_Map.GetWorldPosFromMapPos, mapID, point)
+    if ok and continent and pos and type(pos.x) == "number" and type(pos.y) == "number" then
+      return continent, pos.x, pos.y
     end
+  end
+
+  local continent, ox, oy = worldPoint(0, 0)
+  local _, xx, xy = worldPoint(1, 0)
+  local _, yx, yy = worldPoint(0, 1)
+  if not (continent and ox and oy and xx and xy and yx and yy) then return nil end
+
+  local geometry = {
+    continent = continent,
+    ex = xx - ox, ey = xy - oy,
+    sx = yx - ox, sy = yy - oy,
+  }
+  if geometry.ex == 0 and geometry.ey == 0 or geometry.sx == 0 and geometry.sy == 0 then return nil end
+  mapGeometry[mapID] = geometry
+  mapGeometryRetryAt[mapID] = nil
+  return geometry
+end
+
+local function targetBearing(target)
+  if not (target and target.unit and UnitPosition and GetPlayerFacing) then return nil end
+  if UnitExists and not UnitExists(target.unit) then return nil end
+
+  local playerOK, px, py, _, playerMapID = pcall(UnitPosition, "player")
+  local targetOK, tx, ty, _, targetMapID = pcall(UnitPosition, target.unit)
+  if not (playerOK and targetOK and type(px) == "number" and type(py) == "number"
+      and type(tx) == "number" and type(ty) == "number" and type(playerMapID) == "number"
+      and playerMapID == targetMapID) then
+    return nil
+  end
+
+  local unitName = (ns.Util and ns.Util.FullUnitName and ns.Util.FullUnitName(target.unit)) or (UnitName and UnitName(target.unit))
+  if unitName ~= target.name then return nil end
+
+  local geometry = getMapGeometry(playerMapID)
+  local facingOK, facing = pcall(GetPlayerFacing)
+  if not (geometry and facingOK and type(facing) == "number") then return nil end
+
+  local dx, dy = tx - px, ty - py
+  local east = (dx * geometry.ex + dy * geometry.ey) / math.sqrt(geometry.ex ^ 2 + geometry.ey ^ 2)
+  local south = (dx * geometry.sx + dy * geometry.sy) / math.sqrt(geometry.sx ^ 2 + geometry.sy ^ 2)
+  if east == 0 and south == 0 then return nil end
+
+  local angle = atan2(-east, -south) - facing
+  return (angle + math.pi) % (2 * math.pi) - math.pi
+end
+
+local function getClassColor(cls)
+  if not cls then return nil end
+  local cc = _G.RAID_CLASS_COLORS and _G.RAID_CLASS_COLORS[cls]
+  if cc then return cc end
+  if C_ClassColor and C_ClassColor.GetClassColor then
+    return C_ClassColor.GetClassColor(cls)
+  end
+  return nil
+end
+
+local function updateTargetArrow()
+  if not arrowFrame then return end
+  local db = ns.DB and ns.DB.Get and ns.DB.Get()
+  if not testTracker and db and db.settings and db.settings.targetArrow == false then
+    if arrowFrame:IsShown() then arrowFrame:Hide() end
     return
   end
-  local bearing = atan2(best.dx, best.dy)
-  dirArrow:SetRotation(-bearing)
-  local deg = math.deg(bearing)
-  local word = "Ahead"
-  if math.abs(deg) >= 157.5 then word = "Behind"
-  elseif deg >= 22.5 then word = "Right"
-  elseif deg <= -22.5 then word = "Left" end
-  dirText:SetText(word)
-  dirArrow:Show()
-  dirText:Show()
+  local target = pickTargetingEnemy()
+  local bearing = target and targetBearing(target)
+  if not target and testTracker then
+    target = { name = "Test preview - select a unit", preview = true }
+  end
+  local hasBearing = bearing ~= nil
+  if not target or (bearing == nil and not testTracker) then
+    if arrowFrame:IsShown() then arrowFrame:Hide() end
+    return
+  end
+  if not arrowFrame:IsShown() then arrowFrame:Show() end
+  if bearing == nil then bearing = 0 end
+  local lvlHex, lvlText = levelDifficultyHex(target.level)
+  local cc = getClassColor(target.class)
+  local nameHex = (cc and cc.colorStr) or (cc and string.format("ff%02x%02x%02x", math.floor((cc.r or 1) * 255 + 0.5), math.floor((cc.g or 1) * 255 + 0.5), math.floor((cc.b or 1) * 255 + 0.5))) or "ffffffff"
+  local label = target.name
+  if testTracker and not target.preview and not hasBearing then label = label .. " (TEST)" end
+  arrowLabel:SetText(string.format("|c%s(%s)|r |c%s%s|r", lvlHex, lvlText, nameHex, label))
+
+  arrowTex:SetRotation(bearing)
 end
 
 local function storeSighting(info, winDelta, lossDelta)
@@ -149,15 +271,33 @@ end
 
 ns.Events.On("BOUNTY_CHANGED", function() bountyTargets = nil end)
 
+local RAID_ICON_ORDER = { 8, 7, 6, 4, 3, 2, 1, 5 }
+
 local function markSkullIfBounty(unit, key)
-  if not isBountyTarget(key) then return end
-  if not SetRaidTarget or not GetRaidTargetIndex then return end
+  if not isBountyTarget(key) then return nil end
+  if not SetRaidTarget or not GetRaidTargetIndex then return nil end
   local okIdx, current = pcall(GetRaidTargetIndex, unit)
-  if okIdx and current == 8 then return end
+  if okIdx and current and current > 0 then return current end
   local inGroup = IsInGroup and IsInGroup()
-  if not inGroup or (UnitIsGroupLeader and UnitIsGroupLeader("player")) or (UnitIsGroupAssistant and UnitIsGroupAssistant("player")) then
-    pcall(SetRaidTarget, unit, 8)
+  if inGroup and not ((UnitIsGroupLeader and UnitIsGroupLeader("player")) or (UnitIsGroupAssistant and UnitIsGroupAssistant("player"))) then
+    return nil
   end
+  local now = ns.Util.Now()
+  local used = {}
+  for k, e in pairs(live) do
+    if k ~= key and e.raidIcon and now - (e.lastSeen or 0) <= LIVE_TTL then
+      used[e.raidIcon] = true
+    end
+  end
+  local chosen = 8
+  for _, idx in ipairs(RAID_ICON_ORDER) do
+    if not used[idx] then
+      chosen = idx
+      break
+    end
+  end
+  pcall(SetRaidTarget, unit, chosen)
+  return chosen
 end
 
 local function refreshStats()
@@ -206,7 +346,7 @@ local function refreshStats()
       r.skull:SetPoint("LEFT", 4, 0)
       r.skull:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcon_8")
       local function col(x, w, align)
-        local fs = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        local fs = ns.Theme.Font(r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"), 10)
         fs:SetPoint("LEFT", x, 0)
         fs:SetWidth(w)
         fs:SetJustifyH(align or "LEFT")
@@ -260,7 +400,7 @@ local function ensureStatsFrame()
   statsFrame:Hide()
   if type(UISpecialFrames) == "table" then table.insert(UISpecialFrames, "KenshokinStatsFrame") end
 
-  local title = statsFrame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  local title = ns.Theme.Font(statsFrame:CreateFontString(nil, "OVERLAY", "GameFontNormal"), 12)
   title:SetPoint("TOPLEFT", 12, -10)
   title:SetTextColor(0.95, 0.72, 0.22)
   title:SetText("Enemy Statistics (Right-click to post bounty)")
@@ -269,7 +409,7 @@ local function ensureStatsFrame()
   xBtn:SetSize(20, 20)
   xBtn:SetPoint("TOPRIGHT", -8, -8)
   skin(xBtn, { 0.12, 0.14, 0.18, 1 }, { 0.30, 0.34, 0.42, 1 })
-  xBtn.t = xBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  xBtn.t = ns.Theme.Font(xBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"), 10)
   xBtn.t:SetPoint("CENTER")
   xBtn.t:SetText("X")
   xBtn:SetScript("OnClick", function() statsFrame:Hide() end)
@@ -278,7 +418,7 @@ local function ensureStatsFrame()
   clr:SetSize(50, 20)
   clr:SetPoint("RIGHT", xBtn, "LEFT", -6, 0)
   skin(clr, { 0.12, 0.14, 0.18, 1 }, { 0.30, 0.34, 0.42, 1 })
-  clr.t = clr:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  clr.t = ns.Theme.Font(clr:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"), 10)
   clr.t:SetPoint("CENTER")
   clr.t:SetText("Clear")
   clr:SetScript("OnClick", function()
@@ -294,6 +434,7 @@ local function ensureStatsFrame()
   statsSearch:SetPoint("TOPLEFT", 6, -3)
   statsSearch:SetPoint("BOTTOMRIGHT", -6, 3)
   statsSearch:SetFontObject(GameFontHighlightSmall)
+  ns.Theme.Font(statsSearch, 10)
   statsSearch:SetAutoFocus(false)
   statsSearch:SetScript("OnEscapePressed", statsSearch.ClearFocus)
   statsSearch:SetScript("OnTextChanged", refreshStats)
@@ -311,7 +452,7 @@ local function ensureStatsFrame()
     local hb = CreateFrame("Button", nil, statsFrame)
     hb:SetSize(c.w, 16)
     hb:SetPoint("TOPLEFT", c.x, -58)
-    hb.t = hb:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    hb.t = ns.Theme.Font(hb:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"), 10)
     hb.t:SetPoint("LEFT")
     hb.t:SetText(c.label)
     hb.t:SetTextColor(0.95, 0.72, 0.22)
@@ -345,7 +486,8 @@ local function scanUnit(unit)
   local key = name and ns.Util.NameKey(name)
   if not key then return end
   local now = ns.Util.Now()
-  local _, class = UnitClass and UnitClass(unit) or nil
+  local class
+  if UnitClass then _, class = UnitClass(unit) end
   local level = UnitLevel and UnitLevel(unit) or 0
   local zone = GetRealZoneText and GetRealZoneText() or ""
   local isTargeting = UnitIsUnit and UnitIsUnit(unit .. "target", "player")
@@ -354,27 +496,35 @@ local function scanUnit(unit)
   local prev = live[key]
   local entry = {
     key = key, name = name, class = class, level = level, zone = zone,
-    lastSeen = now, targetingMe = targetingMe,
+    lastSeen = now, targetingMe = targetingMe, unit = unit,
+    warnedAt = (targetingMe and prev and prev.warnedAt) or nil,
   }
   live[key] = entry
   storeSighting(entry)
-  markSkullIfBounty(unit, key)
+  entry.raidIcon = markSkullIfBounty(unit, key)
 
-  if targetingMe and ns.Bounties and ns.Bounties.ForTarget and ns.Bounties.ForTarget(key) then
-    lastTargetingName = name
-    if warnBanner then
-      warnBanner:SetText("TARGETING YOU: " .. name)
-      warnBanner:Show()
-    end
-    if not prev or not prev.targetingMe or (now - (prev.warnedAt or 0)) >= 10 then
+  local isBounty = ns.Bounties and ns.Bounties.ForTarget and ns.Bounties.ForTarget(key)
+  local playedSound = false
+  local s = ns.DB.Get() and ns.DB.Get().settings
+  local soundEnabled = not s or s.sound ~= false
+
+  if not prev and isBounty and soundEnabled and PlaySound then
+    pcall(PlaySound, SOUNDKIT and SOUNDKIT.RAID_WARNING or 8959)
+    playedSound = true
+  end
+
+  if targetingMe then
+    if not prev or not prev.targetingMe then
       entry.warnedAt = now
-      local s = ns.DB.Get() and ns.DB.Get().settings
-      if s and s.sound ~= false then
-        if ns.SettingsUI and ns.SettingsUI.PlayAlertSound then
-          ns.SettingsUI.PlayAlertSound()
-        elseif PlaySound then
-          pcall(PlaySound, 8959)
-        end
+      if not playedSound and soundEnabled and PlaySound then
+        pcall(PlaySound, SOUNDKIT and SOUNDKIT.RAID_WARNING or 8959)
+      end
+    end
+    if isBounty then
+      lastTargetingName = name
+      if warnBanner then
+        warnBanner:SetText("TARGETING YOU: " .. name)
+        warnBanner:Show()
       end
     end
   elseif lastTargetingName == name then
@@ -399,31 +549,6 @@ function N.SetEnabled(enabled)
   end
   frame.pendingEnabled = nil
   if enabled then frame:Show(); N.Refresh() else frame:Hide() end
-end
-
-local function levelDifficultyHex(level)
-  local lvl = tonumber(level) or 0
-  if lvl <= 0 then return "ffff1a1a", "??" end
-  local c
-  if type(_G.GetQuestDifficultyColor) == "function" then
-    local ok, res = pcall(_G.GetQuestDifficultyColor, lvl)
-    if ok and type(res) == "table" and res.r then c = res end
-  elseif type(_G.GetCreatureDifficultyColor) == "function" then
-    local ok, res = pcall(_G.GetCreatureDifficultyColor, lvl)
-    if ok and type(res) == "table" and res.r then c = res end
-  end
-  if not c then
-    local me = (_G.UnitLevel and _G.UnitLevel("player")) or 60
-    local diff = lvl - me
-    local green = (type(_G.GetQuestGreenRange) == "function" and _G.GetQuestGreenRange()) or 7
-    if diff >= 5 then c = { r = 1.0, g = 0.1, b = 0.1 }
-    elseif diff >= 3 then c = { r = 1.0, g = 0.5, b = 0.25 }
-    elseif diff >= -2 then c = { r = 1.0, g = 1.0, b = 0.0 }
-    elseif diff >= -green then c = { r = 0.25, g = 0.75, b = 0.25 }
-    else c = { r = 0.5, g = 0.5, b = 0.5 } end
-  end
-  local hex = string.format("ff%02x%02x%02x", math.floor((c.r or 1) * 255), math.floor((c.g or 1) * 255), math.floor((c.b or 1) * 255))
-  return hex, tostring(lvl)
 end
 
 function N.Refresh()
@@ -472,10 +597,10 @@ function N.Refresh()
       local item = list[i]
       local r = rows[i]
       if not r then
-        r = CreateFrame("Button", nil, frame, "SecureActionButtonTemplate,BackdropTemplate")
+        r = CreateFrame("Button", nil, listChild or frame, "SecureActionButtonTemplate,BackdropTemplate")
         r:SetHeight(16)
-        r:SetPoint("TOPLEFT", 4, -22 - (i - 1) * 18)
-        r:SetPoint("TOPRIGHT", -4, -22 - (i - 1) * 18)
+        r:SetPoint("TOPLEFT", 0, -(i - 1) * 18)
+        r:SetPoint("TOPRIGHT", 0, -(i - 1) * 18)
         r:RegisterForClicks("AnyDown", "AnyUp")
         r:SetAttribute("type1", "macro")
         r:SetAttribute("macrotext", "/targetexact nil")
@@ -503,28 +628,51 @@ function N.Refresh()
         r.skull:SetSize(12, 12)
         r.skull:SetPoint("LEFT", 2, 0)
         r.skull:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcon_8")
-        r.text = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        r.text = ns.Theme.Font(r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"), 10)
         r.text:SetPoint("LEFT", 16, 0)
         r.text:SetPoint("RIGHT", -4, 0)
         r.text:SetJustifyH("LEFT")
         rows[i] = r
       end
-      local cc = item.class and _G.RAID_CLASS_COLORS and _G.RAID_CLASS_COLORS[item.class]
-      local bg = cc and { (cc.r or 0.5) * 0.28, (cc.g or 0.5) * 0.28, (cc.b or 0.5) * 0.28, 0.92 }
-        or (item.targetingMe and { 0.36, 0.08, 0.08, 0.95 } or item.bounty and { 0.22, 0.16, 0.05, 0.95 } or { 0.08, 0.09, 0.12, 0.90 })
-      local br = item.targetingMe and { 0.92, 0.22, 0.22, 1 } or item.bounty and { 0.95, 0.72, 0.22, 1 } or (cc and { (cc.r or 0.5) * 0.6, (cc.g or 0.5) * 0.6, (cc.b or 0.5) * 0.6, 0.9 } or { 0.20, 0.23, 0.30, 0.90 })
+      local cc = getClassColor(item.class)
+      local bg
+      if item.targetingMe then
+        bg = { 0.36, 0.08, 0.08, 0.95 }
+      elseif cc then
+        bg = { (cc.r or 0.5) * 0.45, (cc.g or 0.5) * 0.45, (cc.b or 0.5) * 0.45, 0.92 }
+      elseif item.bounty then
+        bg = { 0.22, 0.16, 0.05, 0.95 }
+      else
+        bg = { 0.08, 0.09, 0.12, 0.90 }
+      end
+      local br = item.targetingMe and { 0.92, 0.22, 0.22, 1 } or item.bounty and { 0.95, 0.72, 0.22, 1 } or (cc and { (cc.r or 0.5) * 0.7, (cc.g or 0.5) * 0.7, (cc.b or 0.5) * 0.7, 0.9 } or { 0.20, 0.23, 0.30, 0.90 })
       skin(r, bg, br)
       r.skull:SetShown(item.bounty == true)
       r.text:SetPoint("LEFT", item.bounty and 16 or 4, 0)
       local hex, lvlText = levelDifficultyHex(item.level)
-      r.text:SetText(string.format("|c%s(%s)|r %s", hex, lvlText, item.name))
+      local nameHex = (item.targetingMe and cc) and string.format("ff%02x%02x%02x", math.floor((cc.r or 1) * 255 + 0.5), math.floor((cc.g or 1) * 255 + 0.5), math.floor((cc.b or 1) * 255 + 0.5)) or "ffffffff"
+      r.text:SetText(string.format("|c%s(%s)|r |c%s%s|r", hex, lvlText, nameHex, item.name))
       r.targetName = item.name
       local macro = targetMacro(item.name)
       if r:GetAttribute("macrotext") ~= macro then r:SetAttribute("macrotext", macro) end
       r:Show()
     end
     for i = maxRows + 1, #rows do rows[i]:Hide() end
-    frame:SetHeight(math.max(34, 24 + maxRows * 18 + (warnBanner:IsShown() and 14 or 0)))
+    if listChild then listChild:SetHeight(math.max(1, maxRows * 18)) end
+    if listScroll then
+      local bottomPad = warnBanner:IsShown() and 16 or 4
+      listScroll:SetPoint("BOTTOMRIGHT", -4, bottomPad)
+    end
+    if not explicitHeight or explicitHeight <= 24 then
+      local left, top = frame:GetLeft(), frame:GetTop()
+      if left and top then
+        frame:ClearAllPoints()
+        frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
+      end
+      local visibleRows = math.min(maxRows, 9)
+      local contentH = 22 + visibleRows * 18 + (warnBanner:IsShown() and 14 or 0)
+      frame:SetHeight(math.max(22, contentH))
+    end
   end
   refreshStats()
 end
@@ -534,20 +682,31 @@ local function makeHeaderBtn(label, xOffset, fn)
   b:SetSize(16, 14)
   b:SetPoint("TOPRIGHT", xOffset, -4)
   skin(b, { 0.10, 0.12, 0.16, 0.95 }, { 0.30, 0.34, 0.42, 1 })
-  b.t = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  b.t = ns.Theme.Font(b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"), 10)
   b.t:SetPoint("CENTER")
   b.t:SetText(label)
   b:SetScript("OnClick", fn)
   return b
 end
 
-local function savePos()
+local function savePos(saveHeight)
   local db = ns.DB and ns.DB.Get and ns.DB.Get()
   if not db or not frame then return end
   local left, top = frame:GetLeft(), frame:GetTop()
   if left and top then
     db.settings = db.settings or {}
-    db.settings.nearbyPos = { left = left, top = top }
+    local prevH = db.settings.nearbyPos and db.settings.nearbyPos.height
+    if saveHeight then
+      local h = math.max(22, frame:GetHeight() or 22)
+      if h <= 24 then
+        explicitHeight = nil
+        prevH = nil
+      else
+        explicitHeight = h
+        prevH = h
+      end
+    end
+    db.settings.nearbyPos = { left = left, top = top, width = math.max(188, frame:GetWidth() or 188), height = prevH }
     frame:ClearAllPoints()
     frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
   end
@@ -557,6 +716,9 @@ local function restorePos()
   local db = ns.DB and ns.DB.Get and ns.DB.Get()
   local pos = db and db.settings and db.settings.nearbyPos
   frame:ClearAllPoints()
+  local w = (type(pos) == "table" and type(pos.width) == "number") and math.max(188, pos.width) or 188
+  explicitHeight = (type(pos) == "table" and type(pos.height) == "number") and math.max(22, pos.height) or nil
+  frame:SetSize(w, explicitHeight or 22)
   if type(pos) == "table" and type(pos.left) == "number" and type(pos.top) == "number" then
     frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", pos.left, pos.top)
   else
@@ -570,11 +732,18 @@ function N.Init()
     return true
   end
   frame = CreateFrame("Frame", "KenshokinNearbyFrame", UIParent, "BackdropTemplate")
-  frame:SetSize(188, 34)
+  frame:SetSize(188, 22)
   restorePos()
   frame:SetFrameStrata("MEDIUM")
   frame:SetClampedToScreen(true)
   frame:SetMovable(true)
+  frame:SetResizable(true)
+  if frame.SetResizeBounds then
+    frame:SetResizeBounds(188, 22, 600, 600)
+  elseif frame.SetMinResize then
+    frame:SetMinResize(188, 22)
+    frame:SetMaxResize(600, 600)
+  end
   frame:EnableMouse(true)
   frame:RegisterForDrag("LeftButton")
   frame:SetScript("OnDragStart", function(self)
@@ -586,38 +755,122 @@ function N.Init()
   end)
   skin(frame, { 0.045, 0.052, 0.070, 0.92 }, { 0.62, 0.46, 0.16, 0.90 })
 
-  titleText = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  titleText = ns.Theme.Font(frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"), 10)
   titleText:SetPoint("TOPLEFT", 6, -5)
   titleText:SetTextColor(0.95, 0.72, 0.22)
   titleText:SetText("Nearby (0)")
 
-  closeBtn = makeHeaderBtn("X", -4, function()
+  closeBtn = makeHeaderBtn("X", -16, function()
     N.SetEnabled(false)
     if ns.MainWindow and ns.MainWindow.Refresh then ns.MainWindow.Refresh() end
   end)
-  clearBtn = makeHeaderBtn("C", -22, function()
+  clearBtn = makeHeaderBtn("C", -34, function()
     live = {}
     N.Refresh()
   end)
-  listBtn = makeHeaderBtn("L", -40, N.ToggleStats)
+  listBtn = makeHeaderBtn("L", -52, N.ToggleStats)
 
-  warnBanner = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  warnBanner = ns.Theme.Font(frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"), 10)
   warnBanner:SetPoint("BOTTOMLEFT", 6, 3)
   warnBanner:SetPoint("BOTTOMRIGHT", -6, 3)
   warnBanner:SetTextColor(1, 0.25, 0.25)
   warnBanner:Hide()
 
-  dirArrow = frame:CreateTexture(nil, "OVERLAY")
-  dirArrow:SetSize(14, 12)
-  dirArrow:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -60, -4)
+  listScroll = CreateFrame("ScrollFrame", nil, frame)
+  listScroll:SetPoint("TOPLEFT", 4, -22)
+  listScroll:SetPoint("BOTTOMRIGHT", -4, 4)
+  listScroll:SetClipsChildren(true)
+  listScroll:EnableMouseWheel(true)
+  listChild = CreateFrame("Frame", nil, listScroll)
+  listChild:SetSize(180, 1)
+  listScroll:SetScrollChild(listChild)
+  listScroll:SetScript("OnSizeChanged", function(self, w)
+    if w and w > 0 then listChild:SetWidth(w) end
+  end)
+  listScroll:SetScript("OnMouseWheel", function(self, delta)
+    local cur = self:GetVerticalScroll() or 0
+    local maxScroll = math.max(0, (listChild:GetHeight() or 0) - (self:GetHeight() or 0))
+    local nextScroll = math.max(0, math.min(maxScroll, cur - delta * 18))
+    self:SetVerticalScroll(nextScroll)
+  end)
+
+  arrowFrame = CreateFrame("Frame", "KenshokinTargetArrowFrame", UIParent, "BackdropTemplate")
+  arrowFrame:SetSize(180, 82)
+  arrowFrame:SetFrameStrata("HIGH")
+  arrowFrame:SetClampedToScreen(true)
+  arrowFrame:SetMovable(true)
+  arrowFrame:EnableMouse(true)
+  arrowFrame:RegisterForDrag("LeftButton")
+  arrowFrame:SetScript("OnDragStart", function(self)
+    if not (InCombatLockdown and InCombatLockdown()) then self:StartMoving() end
+  end)
+  arrowFrame:SetScript("OnDragStop", function(self)
+    self:StopMovingOrSizing()
+    local db = ns.DB and ns.DB.Get and ns.DB.Get()
+    local left, top = self:GetLeft(), self:GetTop()
+    if db and left and top then
+      db.settings = db.settings or {}
+      db.settings.targetArrowPos = { left = left, top = top }
+      self:ClearAllPoints()
+      self:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
+    end
+  end)
+  do
+    local db = ns.DB and ns.DB.Get and ns.DB.Get()
+    local pos = db and db.settings and db.settings.targetArrowPos
+    if type(pos) == "table" and type(pos.left) == "number" and type(pos.top) == "number" then
+      arrowFrame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", pos.left, pos.top)
+    else
+      arrowFrame:SetPoint("CENTER", UIParent, "CENTER", 0, 140)
+    end
+  end
+  arrowFrame:Hide()
+
+  arrowRing = CreateFrame("Frame", nil, arrowFrame)
+  arrowRing:SetSize(44, 44)
+  arrowRing:SetPoint("TOP", 0, -6)
+
+  arrowTex = arrowFrame:CreateTexture(nil, "OVERLAY")
+  arrowTex:SetSize(26, 26)
+  arrowTex:SetPoint("CENTER", arrowRing, "CENTER", 0, 0)
   local okAtlas = false
-  if dirArrow.SetAtlas then okAtlas = pcall(dirArrow.SetAtlas, dirArrow, "Navigation-Tracked-Arrow") end
-  if not okAtlas then dirArrow:SetTexture("Interface\\Buttons\\UI-ScrollBar-ScrollUpButton-Up") end
-  dirArrow:Hide()
-  dirText = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  dirText:SetPoint("RIGHT", dirArrow, "LEFT", -4, 0)
-  dirText:SetTextColor(1, 0.35, 0.35)
-  dirText:Hide()
+  if arrowTex.SetAtlas then okAtlas = pcall(arrowTex.SetAtlas, arrowTex, "Navigation-Tracked-Arrow") end
+  if not okAtlas then arrowTex:SetTexture("Interface\\Buttons\\UI-ScrollBar-ScrollUpButton-Up") end
+  arrowTex:SetVertexColor(1, 0.2, 0.2, 1)
+
+  local labelBox = CreateFrame("Frame", nil, arrowFrame, "BackdropTemplate")
+  labelBox:SetSize(180, 20)
+  labelBox:SetPoint("BOTTOM", 0, 2)
+  skin(labelBox, { 0.45, 0.06, 0.06, 0.92 }, { 0.95, 0.22, 0.22, 1 })
+  arrowLabel = ns.Theme.Font(labelBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"), 11)
+  arrowLabel:SetPoint("CENTER", labelBox, "CENTER", 0, 0)
+  arrowLabel:SetSize(168, 16)
+  arrowLabel:SetJustifyH("CENTER")
+  arrowLabel:SetTextColor(1, 1, 1, 1)
+
+  local resizeBtn = CreateFrame("Button", nil, frame)
+  resizeBtn:SetSize(12, 12)
+  resizeBtn:SetPoint("BOTTOMRIGHT", -1, 1)
+  resizeBtn:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+  resizeBtn:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
+  resizeBtn:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
+  resizeBtn:SetScript("OnMouseDown", function(_, button)
+    if button == "LeftButton" and not (InCombatLockdown and InCombatLockdown()) then
+      frame:StartSizing("BOTTOMRIGHT")
+    end
+  end)
+  resizeBtn:SetScript("OnMouseUp", function()
+    frame:StopMovingOrSizing()
+    savePos(true)
+  end)
+
+  function N.SetTestTracker(enabled)
+    testTracker = enabled == true
+    if ns.Util and ns.Util.Print then
+      ns.Util.Print("Target tracker test: " .. (testTracker and "ON (forced display)" or "OFF (normal)"))
+    end
+    updateTargetArrow()
+  end
 
   local watcher = CreateFrame("Frame")
   for _, ev in ipairs({ "NAME_PLATE_UNIT_ADDED", "PLAYER_TARGET_CHANGED", "UPDATE_MOUSEOVER_UNIT", "UNIT_TARGET", "PLAYER_DEAD", "PLAYER_REGEN_ENABLED" }) do
@@ -661,9 +914,9 @@ function N.Init()
   watcher:SetScript("OnUpdate", function(self, elapsed)
     elapsed = elapsed or 0
     self.dirT = (self.dirT or 0) + elapsed
-    if self.dirT >= 0.1 then
+    if self.dirT >= 0.03 then
       self.dirT = 0
-      if dirArrow then pcall(updateDirection) end
+      if arrowFrame then updateTargetArrow() end
     end
     self.t = (self.t or 0) + elapsed
     if self.t >= 5 then
