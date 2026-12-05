@@ -36,6 +36,7 @@ local function overlay()
   M.overlay:EnableMouse(false)
   M.pins = { markers = {} }
   M.overlay:SetScript("OnUpdate", function(self, elapsed)
+    if not self:IsShown() or (IsInInstance and IsInInstance()) then return end
     self._scaleElapsed = (self._scaleElapsed or 0) + (elapsed or 0)
     if self._scaleElapsed < 0.25 then return end
     self._scaleElapsed = 0
@@ -63,11 +64,26 @@ end
 
 local function draw()
   local api = M.api
+  if not WorldMapFrame or not WorldMapFrame:IsShown() then
+    if M.overlay then M.overlay:Hide() end
+    return
+  end
+  if IsInInstance and IsInInstance() then
+    if M.overlay then M.overlay:Hide() end
+    return
+  end
+  local db = ns.DB.Get()
+  if not db or not db.settings or db.settings.heatMap == false then
+    if M.overlay then M.overlay:Hide() end
+    refreshBlizzard()
+    return
+  end
   if not api or not M.Stitched() then
     if M.overlay then M.overlay:Hide() end
     refreshBlizzard()
     return
   end
+  if IsInInstance and IsInInstance() then return end
   local frame = overlay()
   if not frame then return end
   if ns.MapBlizzard and ns.MapBlizzard.provider then ns.Pins.Clear(ns.MapBlizzard.provider) end
@@ -97,6 +113,19 @@ local function draw()
         x = x, y = y, count = cell.count, intensity = cell.intensity,
         targets = cell.targets, lead = cell.lead, class = cell.class,
       }
+    end
+  end
+  local selected = ns.Pins and ns.Pins.selectedTargetKey
+  if selected then
+    for _, point in ipairs(points) do
+      local targets = point.targets or {}
+      for index = #targets, 1, -1 do
+        if targets[index].key == selected then
+          if index > 1 then table.insert(targets, 1, table.remove(targets, index)) end
+          point.lead, point.class = targets[1], targets[1].class
+          break
+        end
+      end
     end
   end
   ns.Pins.Sync(frame, M.pins, points)
@@ -134,7 +163,9 @@ function M.Init()
     })
   end
   if ns.Events and ns.Events.On then
-    ns.Events.On("BOUNTY_SPOTTED", draw)
+    ns.Events.On("BOUNTY_SPOTTED", function()
+    if WorldMapFrame and WorldMapFrame:IsShown() then draw() end
+  end)
   end
   if WorldMapFrame and hooksecurefunc and WorldMapFrame.SetMapID then
     hooksecurefunc(WorldMapFrame, "SetMapID", draw)
@@ -142,6 +173,7 @@ function M.Init()
   if WorldMapFrame and WorldMapFrame.HookScript then
     WorldMapFrame:HookScript("OnShow", draw)
   end
+  if ns.Diagnostics then ns.Diagnostics.Wrap(M, "Redraw", "map.OpenMapRedraw") end
   draw()
   return M.active
 end

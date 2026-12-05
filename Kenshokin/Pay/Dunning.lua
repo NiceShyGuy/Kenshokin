@@ -26,7 +26,6 @@ end
 
 function D.Tick()
   local now = ns.Util.Now()
-  if ns.Bounties and ns.Bounties.Sweep then ns.Bounties.Sweep() end
   local due = {}
   for _, report in pairs(ns.DB.Get().reports) do
     if report.state == "dispute" and report.disputeUntil and now >= report.disputeUntil then

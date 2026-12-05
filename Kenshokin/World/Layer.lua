@@ -104,6 +104,8 @@ end
 
 function L.Observe(unit)
   if L.Private() then return nil, "private" end
+  if not unit or ns.Util.IsSecret(unit) then return nil end
+  if UnitExists and not UnitExists(unit) then return nil end
   if UnitPlayerControlled and UnitPlayerControlled(unit) then return nil end
   local guid = UnitGUID and UnitGUID(unit)
   if ns.Util.IsSecret(guid) or type(guid) ~= "string" then return nil end
@@ -394,6 +396,7 @@ function L.Init()
       L.Observe("target")
       L.BroadcastCurrent()
     elseif event == "UPDATE_MOUSEOVER_UNIT" then
+      if ns.Util.IsSecret(UnitGUID and UnitGUID("mouseover")) then return end
       L.Observe("mouseover")
     elseif event == "NAME_PLATE_UNIT_ADDED" and arg1 then
       L.Observe(arg1)

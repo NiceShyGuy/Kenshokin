@@ -107,7 +107,12 @@ function ns.Heat.Aggregates(mapID, window)
   return out
 end
 
+local stitchedCache = {}
 function ns.Heat.Stitched(window)
+  local cacheKey = tostring(window or "")
+  local cached = stitchedCache[cacheKey]
+  local now = GetTime and GetTime() or 0
+  if cached and now - cached.at < 300 then return cached.cells end
   local db = ns.DB.Get()
   if not db then return {} end
   local maps = {}
@@ -127,8 +132,12 @@ function ns.Heat.Stitched(window)
   end
   for _, cell in ipairs(merged) do cell.intensity = maxWeight > 0 and cell.weight / maxWeight or 0 end
   table.sort(merged, function(a, b) return a.weight > b.weight end)
+  if #stitchedCache > 8 then stitchedCache = {} end
+  stitchedCache[cacheKey] = { at = now, cells = merged }
   return merged
 end
+
+if ns.Diagnostics then ns.Diagnostics.Wrap(ns.Heat, "Stitched", "heat.Stitched") end
 
 function ns.Heat.Zones(window)
   local totals, now = {}, ns.Util.Now()

@@ -8,14 +8,19 @@ end
 
 function ns.Commands.DumpText()
   local db = ns.DB.Get()
-  local function count(bucket)
+  local function count(bucket, stopAt)
     local n = 0
-    if type(bucket) == "table" then for _ in pairs(bucket) do n = n + 1 end end
-    return n
+    if type(bucket) == "table" then
+      for _ in pairs(bucket) do n = n + 1; if stopAt and n >= stopAt then return tostring(n) .. "+" end end
+    end
+    return tostring(n)
   end
   local lines = {
-    string.format("Kenshokin %s schema %s persisted %s reports %d peers %d", ns.version or "?", tostring(db and db.schema), tostring(ns.DB and ns.DB.Persisted()), count(db and db.reports), count(db and db.peers)),
+    string.format("Kenshokin %s schema %s persisted %s reports %s peers %s", ns.version or "?", tostring(db and db.schema), tostring(ns.DB and ns.DB.Persisted()), count(db and db.reports, 1001), count(db and db.peers, 501)),
   }
+  if ns.Diagnostics and ns.Diagnostics.Lines then
+    for _, line in ipairs(ns.Diagnostics.Lines()) do lines[#lines + 1] = line end
+  end
   if ns.Adapter and ns.Adapter.Lines then
     ns.Adapter.Init()
     for _, line in ipairs(ns.Adapter.Lines()) do lines[#lines + 1] = line end

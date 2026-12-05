@@ -5,7 +5,7 @@
 ## X-Category: PvP
 ## IconTexture: Interface/AddOns/Kenshokin/Icon
 ## Author: NiceShyGuy
-## Version: 0.1.6
+## Version: 0.1.7
 ## SavedVariables: KenshokinDB, KenshokinDB
 ## SavedVariablesPerCharacter: KenshokinCharDB, KenshokinCharDB
 ## OptionalDeps: LayerSwap, OpenMap, WantedDeadOrDead, BankaiHub, HeadHunter, ShortestPathForever
@@ -13,6 +13,7 @@
 Libs\Libs.xml
 Core\Init.lua
 Core\Events.lua
+Core\Diagnostics.lua
 Core\Util.lua
 Core\DB.lua
 Net\Protocol.lua

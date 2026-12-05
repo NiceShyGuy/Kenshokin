@@ -144,12 +144,14 @@ function A.Init()
   A.initialized = true
   ns.Events.On("BANKAIHUB_TEXT", function(text, sender, channel)
     if ns.Adapter.State("BankaiHub", "BankaiHub") == "loaded" then return end
-    if type(text) ~= "string" or text:sub(1, 4) ~= "#BH " or type(sender) ~= "string" then return end
+    if type(text) ~= "string" or text:sub(1, 4) ~= "#BH " or #text > 240 or type(sender) ~= "string" then return end
     if not tostring(channel or ""):match("^BankaiHubData%d*$") then return end
     local payload = text:sub(5):match("^(.-)~#%x%x%x%x%x%x%x%x$") or text:sub(5)
     payload = payload:gsub("~#%x%x%x%x%x%x%x%x$", "")
     if #payload == 0 or #payload > 240 or payload:find("|", 1, true) then return end
-    A.Apply(split(payload), sender, false)
+    local fields = split(payload)
+    if fields[1] ~= "E" then return end
+    A.Apply(fields, sender, false)
     if ns.Adapter and ns.Adapter.Touch then ns.Adapter.Touch("BankaiHub") end
   end)
 end

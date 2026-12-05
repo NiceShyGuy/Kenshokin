@@ -1,5 +1,10 @@
 # Change Log
 
+## 0.1.7
+
+- Reduced map-button stutters by caching stitched heat-map data across target selections and separating selected-target highlighting from aggregation.
+- Fixed broken board separators and improved diagnostic copy-box wrapping and scrolling.
+
 ## 0.1.6
 
 - Import and merge latest bounty sightings from BankaiHub, HeadHunter, WantedDeadOrDead, and Kenshokin; newest timestamps control board details and heat-map position. Existing bounty compatibility retained.

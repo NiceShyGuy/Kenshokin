@@ -82,7 +82,7 @@ function C.Init()
         end
         return
       end
-      if type(message) == "string" and isBankaiChannel(channelName) then
+      if type(message) == "string" and isBankaiChannel(channelName) and message:sub(1, 4) == "#BH " then
         ns.Events.Emit("BANKAIHUB_TEXT", message, sender, channelName)
       elseif type(message) == "string" and isHeadHunterChannel(channelName) and message:sub(1, 4) == "HH1:" then
         if ns.Adapter and ns.Adapter.Touch then ns.Adapter.Touch("HeadHunter") end

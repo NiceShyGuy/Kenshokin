@@ -11,6 +11,8 @@ end
 function M.Refresh()
   local provider = M.provider
   if not provider or not provider.mapCanvas then return end
+  if IsInInstance and IsInInstance() then return end
+  if WorldMapFrame and not WorldMapFrame:IsShown() then return end
   if ns.MapOpen and ns.MapOpen.Stitched and ns.MapOpen.Stitched() then
     ns.Pins.Clear(provider)
     return
@@ -29,6 +31,8 @@ function M.Refresh()
   end
   if ns.Pins.Spread then ns.Pins.Spread(parent, provider) end
 end
+
+if ns.Diagnostics then ns.Diagnostics.Wrap(M, "Refresh", "map.BlizzardRefresh") end
 
 function M.Init()
   if not WorldMapFrame or not WorldMapFrame.AddDataProvider or not MapCanvasDataProviderMixin then return false end
@@ -49,7 +53,9 @@ function M.Init()
     hooksecurefunc(WorldMapFrame.ScrollContainer, "OnCanvasScaleChanged", function() M.last = nil; M.Refresh() end)
   end
   if ns.Events and ns.Events.On then
-    ns.Events.On("BOUNTY_SPOTTED", function() M.last = nil; M.Refresh() end)
+    ns.Events.On("BOUNTY_SPOTTED", function()
+      if WorldMapFrame and WorldMapFrame:IsShown() then M.last = nil; M.Refresh() end
+    end)
   end
   M.provider = provider
   return true

@@ -149,12 +149,16 @@ function T.Init()
   T.DiscoverGroup()
 end
 
+local lastSeenPrune = 0
 local function remember(sender, message)
   local key = ns.Util.NameKey(sender)
   if not key then return nil end
   local now, cacheKey = GetTime(), key .. "\0" .. message
-  for seenKey, at in pairs(T.seen) do
-    if now - at > LIMITS.DUP_WINDOW then T.seen[seenKey] = nil end
+  if now - lastSeenPrune >= LIMITS.DUP_WINDOW then
+    lastSeenPrune = now
+    for seenKey, at in pairs(T.seen) do
+      if now - at > LIMITS.DUP_WINDOW then T.seen[seenKey] = nil end
+    end
   end
   if T.seen[cacheKey] then return nil end
   T.seen[cacheKey] = now
@@ -238,6 +242,8 @@ function T.OnMessage(prefix, message, distribution, sender)
   end
 end
 
+if ns.Diagnostics then ns.Diagnostics.Wrap(T, "OnMessage", "net.OnMessage") end
+
 function T.OnChannel(message, sender, _, channelName, _, _, _, _, baseName)
   if ns.Util.IsSecret(message) or ns.Util.IsSecret(sender) or ns.Util.IsSecret(channelName) then return end
   if not ourChannel(channelName, baseName) then return end
@@ -250,8 +256,8 @@ end
 
 ns.Events.On("CHAT_MSG_CHANNEL", T.OnChannel)
 ns.Events.On("CHAT_MSG_ADDON", function(prefix, message, distribution, sender)
-  if prefix ~= ns.Protocol.PREFIX then return end
-  if type(message) ~= "string" or #message == 0 or #message > 255 then return end
+  if prefix ~= ns.Protocol.PREFIX or distribution == "CHANNEL" then return end
+  if type(message) ~= "string" or #message == 0 or #message > 255 or not message:match("^1[AH]A:") then return end
   if distribution ~= "CHANNEL" and distribution ~= "GUILD" and distribution ~= "PARTY" and distribution ~= "RAID" and distribution ~= "WHISPER" then return end
   local kind, _, faction, records = ns.Protocol.Decode(message)
   if kind ~= "EXT_POST" or not records then return end

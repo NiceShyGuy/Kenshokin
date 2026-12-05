@@ -135,8 +135,22 @@ local function storeSighting(info, winDelta, lossDelta)
   }
 end
 
+local bountyTargets, bountyTargetsAt = nil, 0
+local function isBountyTarget(key)
+  local now = GetTime and GetTime() or 0
+  if not bountyTargets or now - bountyTargetsAt > 1 then
+    bountyTargets, bountyTargetsAt = {}, now
+    if ns.Bounties and ns.Bounties.List then
+      for _, report in ipairs(ns.Bounties.List()) do bountyTargets[report.targetKey] = true end
+    end
+  end
+  return bountyTargets[key] == true
+end
+
+ns.Events.On("BOUNTY_CHANGED", function() bountyTargets = nil end)
+
 local function markSkullIfBounty(unit, key)
-  if not ns.Bounties or not ns.Bounties.ForTarget or not ns.Bounties.ForTarget(key) then return end
+  if not isBountyTarget(key) then return end
   if not SetRaidTarget or not GetRaidTargetIndex then return end
   local okIdx, current = pcall(GetRaidTargetIndex, unit)
   if okIdx and current == 8 then return end
@@ -314,6 +328,16 @@ function N.ToggleStats()
   if f:IsShown() then f:Hide() else f:Show(); refreshStats() end
 end
 
+local refreshPending = false
+local function queueRefresh()
+  if refreshPending or not C_Timer or not C_Timer.After then return end
+  refreshPending = true
+  C_Timer.After(0.05, function()
+    refreshPending = false
+    N.Refresh()
+  end)
+end
+
 local function scanUnit(unit)
   if not UnitExists or not UnitExists(unit) or not UnitIsPlayer or not UnitIsPlayer(unit) then return end
   if UnitIsEnemy and not UnitIsEnemy("player", unit) then return end
@@ -357,7 +381,7 @@ local function scanUnit(unit)
     lastTargetingName = nil
     if warnBanner then warnBanner:Hide() end
   end
-  N.Refresh()
+  queueRefresh()
 end
 
 function N.IsEnabled()
@@ -405,12 +429,15 @@ end
 function N.Refresh()
   if not frame or not frame:IsShown() then return end
   local now = ns.Util.Now()
-  local list, targetingCount = {}, 0
+  local list, targetingCount, bounties = {}, 0, {}
   local db = ns.DB and ns.DB.Get and ns.DB.Get()
   local sightings = db and db.enemySightings or {}
+  if ns.Bounties and ns.Bounties.List then
+    for _, report in ipairs(ns.Bounties.List()) do bounties[report.targetKey] = true end
+  end
   for key, entry in pairs(live) do
     if now - (entry.lastSeen or 0) <= LIVE_TTL then
-      local bounty = ns.Bounties and ns.Bounties.ForTarget and ns.Bounties.ForTarget(key) or false
+      local bounty = bounties[key] == true
       if entry.targetingMe then targetingCount = targetingCount + 1 end
       local rec = sightings[key]
       list[#list + 1] = {
@@ -601,6 +628,7 @@ function N.Init()
     if event == "PLAYER_TARGET_CHANGED" then scanUnit("target")
     elseif event == "UPDATE_MOUSEOVER_UNIT" then scanUnit("mouseover")
     elseif event == "PARTY_KILL" then
+      if ns.Util.IsSecret(a) or ns.Util.IsSecret(b) then return end
       local me = UnitGUID and UnitGUID("player")
       local pet = UnitGUID and UnitGUID("pet")
       if me and (a == me or (pet and a == pet)) and b then

@@ -225,19 +225,42 @@ function P.Spread(parent, provider)
       }
     end
   end
-  local used = {}
-  local thresh2 = 11 * 11
+  if #active > 120 then
+    for _, item in ipairs(active) do
+      item.m:SetScale(1 / scale)
+      item.m:ClearAllPoints()
+      item.m:SetPoint("CENTER", parent, "TOPLEFT", item.px, item.py)
+      item.m:Show()
+    end
+    return
+  end
+  local used, buckets = {}, {}
+  local cellSize, thresh2 = 11, 11 * 11
+  for i, item in ipairs(active) do
+    local bx, by = math.floor(item.px / cellSize), math.floor(item.py / cellSize)
+    item.bx, item.by = bx, by
+    local key = bx .. ":" .. by
+    local bucket = buckets[key] or {}
+    bucket[#bucket + 1] = i
+    buckets[key] = bucket
+  end
   for i = 1, #active do
     if not used[i] then
+      local seed = active[i]
       used[i] = true
-      local group = { active[i] }
-      for j = i + 1, #active do
-        if not used[j] then
-          local dx = active[j].px - active[i].px
-          local dy = active[j].py - active[i].py
-          if (dx * dx + dy * dy) <= thresh2 then
-            used[j] = true
-            group[#group + 1] = active[j]
+      local group = { seed }
+      for ox = -1, 1 do
+        for oy = -1, 1 do
+          local bucket = buckets[(seed.bx + ox) .. ":" .. (seed.by + oy)]
+          for _, j in ipairs(bucket or {}) do
+            if not used[j] then
+              local dx = active[j].px - seed.px
+              local dy = active[j].py - seed.py
+              if dx * dx + dy * dy <= thresh2 then
+                used[j] = true
+                group[#group + 1] = active[j]
+              end
+            end
           end
         end
       end
@@ -343,7 +366,7 @@ function P.Place(parent, cell)
 end
 
 function P.Sync(parent, provider, points)
-  if not provider then return end
+  if not provider or (IsInInstance and IsInInstance()) then return end
   provider.markers = provider.markers or {}
   local width = parent and parent.GetWidth and parent:GetWidth() or 0
   local height = parent and parent.GetHeight and parent:GetHeight() or 0

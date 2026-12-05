@@ -4,14 +4,23 @@ ns.Passive = { prefixes = { WNTD = "WantedDeadOrDead", HeadHunter = "HeadHunter"
 local P = ns.Passive
 local MAX_ASSEMBLIES, TIMEOUT = 32, 30
 
-local function guildSender(sender)
-  if type(sender) ~= "string" or ns.Util.IsSecret(sender) or not IsInGuild or not IsInGuild() or not GetGuildRosterInfo then return false end
-  local wanted = ns.Util.NameKey(sender)
+local guildMembers = {}
+local function refreshGuildMembers()
+  wipe(guildMembers)
+  if not IsInGuild or not IsInGuild() or not GetGuildRosterInfo then return end
   for index = 1, GetNumGuildMembers and GetNumGuildMembers() or 0 do
     local name = GetGuildRosterInfo(index)
-    if ns.Util.NameKey(name) == wanted then return true end
+    local key = ns.Util.NameKey(name)
+    if key then guildMembers[key] = true end
   end
-  return false
+end
+
+local function guildSender(sender)
+  if type(sender) ~= "string" or ns.Util.IsSecret(sender) then return false end
+  local wanted = ns.Util.NameKey(sender)
+  if not wanted then return false end
+  if not P.guildRosterReady then refreshGuildMembers(); P.guildRosterReady = true end
+  return guildMembers[wanted] == true
 end
 
 local function knownGuildAllows()
@@ -87,3 +96,5 @@ function P.OnMessage(prefix, message, distribution, sender)
 end
 
 ns.Events.On("CHAT_MSG_ADDON", P.OnMessage)
+ns.Events.On("GUILD_ROSTER_UPDATE", function() refreshGuildMembers(); P.guildRosterReady = true end)
+ns.Events.On("PLAYER_GUILD_UPDATE", function() refreshGuildMembers(); P.guildRosterReady = true end)

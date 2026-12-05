@@ -2,7 +2,8 @@ local _, ns = ...
 
 ns.Sightings = {}
 local S = ns.Sightings
-local MAX_SIGHTINGS, MAX_AGE, STALE, THROTTLE = 500, 30 * 86400, 120, 5
+local MAX_SIGHTINGS, MAX_AGE, STALE, THROTTLE, RESCAN = 500, 30 * 86400, 120, 5, 2
+local lastSpot = {}
 
 local function prune(list, now)
   local kept = {}
@@ -53,6 +54,9 @@ local function spot(unit)
   local target = ns.Targets.Touch(name, { class = classFile or className, level = level, race = race, guild = guild, zone = GetZoneText(), faction = UnitFactionGroup and select(1, UnitFactionGroup(unit)) or nil, guid = UnitGUID and UnitGUID(unit) or nil })
   if not target then return end
   local now = ns.Util.Now()
+  local key = UnitGUID and UnitGUID(unit) or unit
+  if lastSpot[key] and now - lastSpot[key] < RESCAN then return end
+  lastSpot[key] = now
   local mapID, x, y = playerPosition()
   local layer, layerSource
   if ns.Layer and ns.Layer.Observe then layer, layerSource = ns.Layer.Observe(unit) end
@@ -137,9 +141,23 @@ function S.Init()
     if not C_NamePlate or type(C_NamePlate.GetNamePlates) ~= "function" then return end
     local ok, plates = pcall(C_NamePlate.GetNamePlates)
     if not ok or type(plates) ~= "table" then return end
+    local now, budget = ns.Util.Now(), 3
     for _, plate in ipairs(plates) do
       local unit = type(plate) == "table" and (plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit))
-      if unit then spot(unit) end
+      if unit and budget > 0 then
+        local guid = UnitGUID and UnitGUID(unit)
+        if not ns.Util.IsSecret(guid) then
+          local key = type(guid) == "string" and guid or unit
+          if not lastSpot[key] or now - lastSpot[key] >= RESCAN then
+            spot(unit)
+            lastSpot[key] = now
+            budget = budget - 1
+          end
+        end
+      end
+    end
+    if now % 120 < 1 then
+      for key, timestamp in pairs(lastSpot) do if now - timestamp > 60 then lastSpot[key] = nil end end
     end
   end)
 end

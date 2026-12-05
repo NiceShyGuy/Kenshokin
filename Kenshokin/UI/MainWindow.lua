@@ -366,8 +366,10 @@ local function openMapTo(mapID, x, y)
       pcall(WorldMapFrame.ScrollContainer.SetPanTarget, WorldMapFrame.ScrollContainer, x, y)
     end
   end
-  if ns.MapOpen and ns.MapOpen.Redraw then ns.MapOpen.Redraw()
-  elseif ns.MapBlizzard and ns.MapBlizzard.Refresh then ns.MapBlizzard.Refresh() end
+  if WorldMapFrame and WorldMapFrame:IsShown() then
+    if ns.MapOpen and ns.MapOpen.Redraw then ns.MapOpen.Redraw()
+    elseif ns.MapBlizzard and ns.MapBlizzard.Refresh then ns.MapBlizzard.Refresh() end
+  end
 end
 
 local discordBtn = makeBtn(detailCard, "Copy for Discord", 130, 26, function()
@@ -641,17 +643,33 @@ copyTitle:SetPoint("TOPLEFT", 12, -10)
 copyTitle:SetText("OUTPUT / COPY BOX (Ctrl+C)")
 copyTitle:SetTextColor(C.gold[1], C.gold[2], C.gold[3])
 
-local copyBox = CreateFrame("EditBox", nil, copyPanel)
+local copyScroll = CreateFrame("ScrollFrame", nil, copyPanel, "UIPanelScrollFrameTemplate")
+copyScroll:SetPoint("TOPLEFT", 8, -26)
+copyScroll:SetPoint("BOTTOMRIGHT", -28, 8)
+local copyBox = CreateFrame("EditBox", nil, copyScroll)
 copyBox:SetMultiLine(true)
 copyBox:SetAutoFocus(false)
 copyBox:SetFontObject(GameFontHighlight)
-copyBox:SetPoint("TOPLEFT", 12, -28)
-copyBox:SetPoint("BOTTOMRIGHT", -12, 12)
+copyBox:SetWidth(600)
+copyBox:SetHeight(300)
+copyBox:SetJustifyH("LEFT")
+copyBox:SetJustifyV("TOP")
+if copyBox.SetIndentedWordWrap then copyBox:SetIndentedWordWrap(false) end
+copyScroll:SetScrollChild(copyBox)
+copyScroll:HookScript("OnSizeChanged", function(self, width)
+  if width and width > 28 then copyBox:SetWidth(width - 28) end
+  copyBox:SetHeight(math.max(self:GetHeight() or 100, copyBox:GetStringHeight() + 8))
+end)
+copyBox:HookScript("OnTextChanged", function(self)
+  self:SetHeight(math.max(copyScroll:GetHeight() or 100, self:GetStringHeight() + 8))
+end)
 copyBox:SetScript("OnEscapePressed", copyBox.ClearFocus)
 
 function M.ShowCopy(text)
   M.ShowTab(5)
   copyBox:SetText(text or "")
+  copyBox:SetHeight(math.max(copyScroll:GetHeight() or 100, copyBox:GetStringHeight() + 8))
+  copyScroll:SetVerticalScroll(0)
   copyBox:SetFocus()
   copyBox:HighlightText()
 end
@@ -804,7 +822,7 @@ local function showLayerMenu()
         layerMenu.rows[i] = b
       end
       local suffix = entry.isCurrent and " (Current)" or (entry.peerCount > 0 and string.format(" (%d peer%s)", entry.peerCount, entry.peerCount == 1 and "" or "s") or "")
-      b.label:SetText(string.format("%s · %s%s", tostring(entry.id), tostring(entry.zone or "?"), suffix))
+      b.label:SetText(string.format("%s - %s%s", tostring(entry.id), tostring(entry.zone or "?"), suffix))
       setBtnEnabled(b, true)
       if entry.isCurrent then
         skin(b, { 0.16, 0.12, 0.03, 0.98 }, C.gold)
@@ -895,7 +913,7 @@ local function updateDetailText()
   end
   local posterPart = #posters > 1 and string.format("Posters (%d): %s", #posters, table.concat(posters, ", ")) or ("Poster: " .. (posters[1] or "Unknown"))
   local loc = placeText(r.targetKey)
-  local locPart = loc ~= "" and ("  ·  Seen: " .. loc) or ""
+  local locPart = loc ~= "" and (" | Seen: " .. loc) or ""
   local target = ns.Targets and ns.Targets.Get and ns.Targets.Get(r.targetKey)
   local lvlTag = (ns.Theme and ns.Theme.LevelTag and target and ns.Theme.LevelTag(target.level)) or ""
   local guildPart = (target and target.guild and target.guild ~= "") and (" |cff4fd36b<" .. target.guild .. ">|r") or ""
@@ -906,11 +924,11 @@ local function updateDetailText()
     local sightingZone = s and (s.zoneName or s.zone)
     if currentID and (not sightingZone or sightingZone == "" or sightingZone == currentZone) then layerValue = currentID end
   end
-  local layerPart = layerValue and layerValue ~= "" and (" · Layer " .. tostring(layerValue)) or ""
+  local layerPart = layerValue and layerValue ~= "" and (" | Layer " .. tostring(layerValue)) or ""
   local killed = r.state == "claimed" or (ns.Payments and ns.Payments.HasConfirmedKill and ns.Payments.HasConfirmedKill(r.targetKey))
   local status = killed and "KILLED" or r.state
-  local mailPart = r.mailPrepared and "  ·  Mail prepared" or ""
-  detailText:SetText(string.format("%s%s%s  ·  %s  ·  Source: %s  ·  %s  ·  %s%s%s%s", lvlTag, r.target, guildPart, posterPart, originLabel(r.origin), status, ns.Theme.Reward(r), locPart, layerPart, mailPart))
+  local mailPart = r.mailPrepared and " | Mail prepared" or ""
+  detailText:SetText(string.format("%s%s%s | %s | Source: %s | %s | %s%s%s%s", lvlTag, r.target, guildPart, posterPart, originLabel(r.origin), status, ns.Theme.Reward(r), locPart, layerPart, mailPart))
 end
 
 local function scrollBoardToIndex(idx)
@@ -1023,7 +1041,7 @@ function M.RefreshBounties()
       local lvlTag = (ns.Theme and ns.Theme.LevelTag and target and ns.Theme.LevelTag(target.level)) or ""
       local guildPart = (target and target.guild and target.guild ~= "") and (" <" .. target.guild .. ">") or ""
       local loc = placeText(entry.targetKey)
-      local locPart = loc ~= "" and ("  ·  " .. loc) or ""
+      local locPart = loc ~= "" and (" | " .. loc) or ""
       local killed = r.state == "claimed" or (ns.Payments and ns.Payments.HasConfirmedKill and ns.Payments.HasConfirmedKill(r.targetKey))
       local killedTag = killed and "  [KILLED]" or ""
       local mailTag = r.mailPrepared and "  [Mail Prepared]" or ""
@@ -1033,8 +1051,8 @@ function M.RefreshBounties()
         entry = entry,
         class = target and target.class or nil,
         selected = isSel,
-        left = string.format("%s%s|cff4fd36b%s|r  —  %s%s%s%s%s", lvlTag, r.target, guildPart, r.poster or "Unknown", locPart, killedTag, mailTag, trackedTag),
-        right = string.format("%d Beri  ·  %s", entry.beri or 0, ns.Theme.Reward(r)),
+        left = string.format("%s%s|cff4fd36b%s|r - %s%s%s%s%s", lvlTag, r.target, guildPart, r.poster or "Unknown", locPart, killedTag, mailTag, trackedTag),
+        right = string.format("%d Beri | %s", entry.beri or 0, ns.Theme.Reward(r)),
       }
     end
   end
@@ -1077,7 +1095,7 @@ function M.RefreshBlacklist()
     if type(ban) == "table" then
       rows[#rows + 1] = {
         name = ban.name or key,
-        left = string.format("%s  —  %s", ban.name or key, ban.reason or "No reason"),
+        left = string.format("%s - %s", ban.name or key, ban.reason or "No reason"),
         right = "Click to unban",
       }
     end

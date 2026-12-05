@@ -59,8 +59,8 @@ local function upgrade(existing, report)
     existing.updated = math.max(current, incoming)
   end
   existing.payoutObligation = obligation(existing)
-  if ns.Beri then ns.Beri.Credit(existing) end
-  recalc(existing.targetKey)
+  if ns.Beri then ns.Beri.Credit(existing)
+  else recalc(existing.targetKey) end
   ns.Events.Emit("BOUNTY_CHANGED", existing)
   return existing, false
 end
@@ -72,8 +72,8 @@ local function save(report)
   db.reports[report.id] = report
   db.bounties[report.id] = report
   ns.Targets.Touch(report.target, { class = report.class, level = report.level, guild = report.guild })
-  if ns.Beri then ns.Beri.Credit(report) end
-  recalc(report.targetKey)
+  if ns.Beri then ns.Beri.Credit(report)
+  else recalc(report.targetKey) end
   ns.Events.Emit("BOUNTY_CHANGED", report)
   return report, true
 end
@@ -134,8 +134,16 @@ function B.Post(target, reward, note, origin, originRef, verified, duration)
   return saved
 end
 
+local recentWire, lastWirePrune = {}, 0
 function B.ImportWire(fields, sender)
   if type(fields) ~= "table" or #fields ~= 12 or type(fields[1]) ~= "string" or #fields[1] > 80 then return false end
+  local wireKey = tostring(sender or "") .. "\0" .. fields[1]
+  local now = ns.Util.Now()
+  if now - lastWirePrune >= 120 then
+    lastWirePrune = now
+    for key, at in pairs(recentWire) do if now - at >= 120 then recentWire[key] = nil end end
+  end
+  if recentWire[wireKey] and now - recentWire[wireKey] < 120 then return false end
   local target = ns.Util.SafeName(fields[2])
   local poster = ns.Util.SafeName(fields[3]) or "Unknown"
   local kind, amount = fields[4], tonumber(fields[5])
@@ -161,8 +169,11 @@ function B.ImportWire(fields, sender)
   if not report.reward then return false end
   report.payoutObligation = false
   local _, inserted = save(report)
+  recentWire[wireKey] = now
   return inserted
 end
+
+if ns.Diagnostics then ns.Diagnostics.Wrap(B, "ImportWire", "bounty.ImportWire") end
 
 function B.Import(report)
   if type(report) ~= "table" then return false end

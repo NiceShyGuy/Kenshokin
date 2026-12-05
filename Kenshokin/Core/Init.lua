@@ -1,5 +1,6 @@
 local addonName, ns = ...
-ns.name, ns.version = addonName, "0.1.5"
+ns.name = addonName
+ns.version = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(addonName, "Version")) or (GetAddOnMetadata and GetAddOnMetadata(addonName, "Version")) or "?"
 local frame = CreateFrame("Frame")
 ns.frame = frame
 for _, event in ipairs({
@@ -20,7 +21,6 @@ end
 local REFRESH_EVERY = 60
 
 local function refreshTick()
-  pollAdapters()
   if ns.Bounties and ns.Bounties.Sweep then ns.Bounties.Sweep() end
   if ns.MainWindow and ns.MainWindow.RefreshBounties and ns.MainWindow.frame and ns.MainWindow.frame:IsShown() then ns.MainWindow.RefreshBounties() end
 end
