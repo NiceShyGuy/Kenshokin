@@ -178,6 +178,24 @@ function U.Print(msg)
 end
 
 local zoneMapCache
+local mapNameCache = {}
+
+function U.MapName(mapID)
+  mapID = tonumber(mapID)
+  if not mapID or mapID <= 0 then return nil end
+  local cached = mapNameCache[mapID]
+  if cached ~= nil then return cached ~= false and cached or nil end
+  if _G.C_Map and type(_G.C_Map.GetMapInfo) == "function" then
+    local ok, info = pcall(_G.C_Map.GetMapInfo, mapID)
+    if ok and type(info) == "table" and type(info.name) == "string" and info.name ~= "" then
+      mapNameCache[mapID] = info.name
+      return info.name
+    end
+  end
+  mapNameCache[mapID] = false
+  return nil
+end
+
 function U.ZoneNameToMapID(zoneName)
   if type(zoneName) ~= "string" or zoneName == "" then return nil end
   if not zoneMapCache then

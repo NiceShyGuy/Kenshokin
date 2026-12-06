@@ -1,13 +1,13 @@
 # Change Log
 
-## 0.1.9
+## 0.2.0
 
 - Made the main Kenshokin window resizable (`920x560` to `1400x1000`) with a bottom-right resize grip.
 - Added **Max nameplate distance (41y)** setting (enabled by default, sets `/console nameplateMaxDistance 41`).
 - Enemy Statistics: removed `Ctrl+Right-click` KOS toggle; right-clicking to post a bounty now automatically adds the player to KOS.
 - Imported all active bounties (including multi-word names and cross-faction/all-source companion bounties) from `BankaiHub`, `HeadHunter`, and `WantedDeadOrDead`, and properly sync/close expired or withdrawn bounties.
 - Added relative `Last seen` timestamps to Bounty Board rows and detail text; fixed the **Map** button and heat-map pins for zone-only sightings, and restricted heat-map pins strictly to active open Bounty Board targets.
-- Eliminated UI and `CHAT_MSG_ADDON` frame stutters (single-pass bulk adapter import, active-tab-only refresh, row-selection pooling without full board rebuilds, coalesced OpenMap redraws, and skipping redundant `WNTD` / `BANKAIHUB` / `GUILD_ROSTER_UPDATE` work).
+- Eliminated UI, `OnUpdate`, map, and `CHAT_MSG_ADDON` frame stutters (cached active bounty index and map names, in-place sighting pruning, single-pass bulk adapter import, early no-op exits in `NoteSource`, active-tab-only refresh, row/frame pooling, coalesced `OpenMap` redraws without cache invalidation on `Map` clicks, and skipping redundant `WNTD` / `BANKAIHUB` / `GUILD_ROSTER_UPDATE` work).
 
 ## 0.1.8
 

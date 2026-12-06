@@ -60,7 +60,7 @@ function ns.Heat.Aggregates(mapID, window)
     local age = now - (tonumber(sighting.t) or 0)
     if age <= limit then
       local tkey = sighting.targetKey or (sighting.target and ns.Util.NameKey(sighting.target))
-      local key = tkey or (math.floor(sighting.x / size) .. ":" .. math.floor(sighting.y / size))
+      local key = tkey or (math.floor(sighting.x / size) * 100 + math.floor(sighting.y / size))
       local cell = cells[key] or { x = sighting.x, y = sighting.y, count = 0, latest = 0, reporters = {}, byTarget = {} }
       cell.count = cell.count + 1
       local t = tonumber(sighting.t) or 0
@@ -165,7 +165,7 @@ function ns.Heat.Stitched(window)
           if age >= -300 and (age <= limit or tkey == selKey) then
             local cells = cellsByMap[mapID]
             if not cells then cells = {}; cellsByMap[mapID] = cells end
-            local key = math.floor(sighting.x / 0.04) .. ":" .. math.floor(sighting.y / 0.04)
+            local key = math.floor(sighting.x * 25) * 100 + math.floor(sighting.y * 25)
             local cell = cells[key]
             if not cell then
               cell = { mapID = mapID, x = sighting.x, y = sighting.y, count = 0, latest = 0, byTarget = {} }

@@ -10,12 +10,18 @@ for _, event in ipairs({
   "PLAYER_GUILD_UPDATE", "GUILD_ROSTER_UPDATE", "MAIL_SHOW", "MAIL_SEND_SUCCESS", "MAIL_INBOX_UPDATE",
 }) do frame:RegisterEvent(event) end
 pcall(frame.RegisterEvent, frame, "PARTY_KILL")
-local function pollAdapters()
+local lastPollAt = 0
+local function pollAdapters(force)
+  local now = GetTime and GetTime() or 0
+  if not force and lastPollAt > 0 and now - lastPollAt < 5 then return end
+  lastPollAt = now
   if ns.BankaiHubAdapter and ns.BankaiHubAdapter.Init then ns.BankaiHubAdapter.Init() end
   if ns.WantedAdapter and ns.WantedAdapter.Init then ns.WantedAdapter.Init() end
   if ns.HeadHunterAdapter and ns.HeadHunterAdapter.Init then ns.HeadHunterAdapter.Init() end
-  if ns.MapOpen and ns.MapOpen.Redraw then ns.MapOpen.Redraw()
-  elseif ns.MapBlizzard and ns.MapBlizzard.Refresh then ns.MapBlizzard.Refresh() end
+  if WorldMapFrame and WorldMapFrame:IsShown() then
+    if ns.MapOpen and ns.MapOpen.Redraw then ns.MapOpen.Redraw()
+    elseif ns.MapBlizzard and ns.MapBlizzard.Refresh then ns.MapBlizzard.Refresh() end
+  end
 end
 
 local REFRESH_EVERY = 60
@@ -72,8 +78,10 @@ frame:SetScript("OnEvent", function(_, event, ...)
     if event == "PLAYER_LOGIN" and SetCVar and ns.SettingsUI and ns.SettingsUI.Get("nameplateMaxDistance") ~= false then
       pcall(SetCVar, "nameplateMaxDistance", 41)
     end
-    pollAdapters()
-    if C_Timer and C_Timer.After then C_Timer.After(2, pollAdapters) end
+    if event == "PLAYER_ENTERING_WORLD" then
+      pollAdapters()
+      if C_Timer and C_Timer.After then C_Timer.After(2, function() pollAdapters(true) end) end
+    end
   elseif event == "MAIL_SHOW" and ns.Mail then
     ns.Mail.OnShow()
   elseif event == "MAIL_SEND_SUCCESS" and ns.Mail then

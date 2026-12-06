@@ -65,11 +65,7 @@ end
 local function zoneLabel(s, cell)
   if type(s) ~= "table" then return "?" end
   local mapID = tonumber(s.mapID) or (cell and tonumber(cell.mapID))
-  local z
-  if mapID and mapID > 0 and C_Map and type(C_Map.GetMapInfo) == "function" then
-    local ok, info = pcall(C_Map.GetMapInfo, mapID)
-    if ok and type(info) == "table" and type(info.name) == "string" and info.name ~= "" then z = info.name end
-  end
+  local z = ns.Util and ns.Util.MapName and ns.Util.MapName(mapID)
   if not z or z == "" then z = s.zoneName or s.zone end
   z = (z and z ~= "") and z or "?"
   if type(s.x) == "number" and type(s.y) == "number" then
@@ -102,10 +98,10 @@ local function onPinEnter(self)
   local cl = classLabel(info.class or cell.class)
   if cl ~= "" then desc[#desc + 1] = cl end
   if #desc > 0 then GameTooltip:AddLine(table.concat(desc, " "), 0.85, 0.85, 0.85) end
-  local reports = info.key and ns.Bounties and ns.Bounties.ForTarget and ns.Bounties.ForTarget(info.key)
-  if type(reports) == "table" and reports[1] then
+  local report = info.key and ns.Bounties and ns.Bounties.ForTarget and ns.Bounties.ForTarget(info.key)
+  if type(report) == "table" then
     local beri = ns.Beri and ns.Beri.ForTarget and ns.Beri.ForTarget(info.key) or 0
-    local rw = ns.Theme and ns.Theme.Reward and ns.Theme.Reward(reports[1]) or "no reward"
+    local rw = ns.Theme and ns.Theme.Reward and ns.Theme.Reward(report) or "no reward"
     GameTooltip:AddLine(string.format("Bounty: %s (%d Beri)", rw, beri), 0.94, 0.72, 0.25)
   end
   local s = info.sighting
@@ -239,7 +235,7 @@ function P.Spread(parent, provider)
   for i, item in ipairs(active) do
     local bx, by = math.floor(item.px / cellSize), math.floor(item.py / cellSize)
     item.bx, item.by = bx, by
-    local key = bx .. ":" .. by
+    local key = (bx + 5000) * 10000 + (by + 5000)
     local bucket = buckets[key] or {}
     bucket[#bucket + 1] = i
     buckets[key] = bucket
@@ -251,7 +247,7 @@ function P.Spread(parent, provider)
       local group = { seed }
       for ox = -1, 1 do
         for oy = -1, 1 do
-          local bucket = buckets[(seed.bx + ox) .. ":" .. (seed.by + oy)]
+          local bucket = buckets[(seed.bx + ox + 5000) * 10000 + (seed.by + oy + 5000)]
           for _, j in ipairs(bucket or {}) do
             if not used[j] then
               local dx = active[j].px - seed.px

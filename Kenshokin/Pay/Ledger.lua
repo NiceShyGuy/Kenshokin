@@ -208,8 +208,8 @@ function P.OnPartyKill(attackerGUID, victimGUID)
   local now = ns.Util.Now()
   P.recentKills = P.recentKills or {}
   if P.recentKills[key] and now - P.recentKills[key] < 10 then return false end
-  local reports = ns.Bounties.ForTarget(key)
-  if not reports then return false end
+  local report = ns.Bounties.ForTarget(key)
+  if not report then return false end
   P.recentKills[key] = now
   local db = ns.DB.Get()
   if db then
@@ -217,8 +217,8 @@ function P.OnPartyKill(attackerGUID, victimGUID)
     db.confirmedKills[key] = { at = now, hunter = hunter }
   end
   local settled = ns.Bounties.Settle(key, hunter, false)
-  local victimName = (reports[1] and reports[1].target) or key
-  queueProofShot(hunter, victimName, reports)
+  local victimName = report.target or key
+  queueProofShot(hunter, victimName, { report })
   local bh = _G.BankaiHub
   if type(bh) == "table" and type(bh.Data) == "table" and type(bh.Data.BountyFor) == "function" and type(bh.Data.Claim) == "function" then
     local ok, bid = pcall(bh.Data.BountyFor, key, ns.Util.PlayerName())

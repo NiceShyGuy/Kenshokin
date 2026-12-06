@@ -3,6 +3,19 @@ local _, ns = ...
 ns.MapOpen = {}
 local M = ns.MapOpen
 
+local ns_drawQueued = false
+local draw
+
+local function queueDraw()
+  if not (C_Timer and C_Timer.After) then if draw then draw() end; return end
+  if ns_drawQueued then return end
+  ns_drawQueued = true
+  C_Timer.After(0, function()
+    ns_drawQueued = false
+    if draw then draw() end
+  end)
+end
+
 local function canvasPoint(api, cell)
   if type(cell) ~= "table" then return nil end
   if cell.continent and cell.worldX and cell.worldY and type(api.CanvasFromWorldPos) == "function" then
@@ -40,6 +53,7 @@ local function overlay()
     self._scaleElapsed = (self._scaleElapsed or 0) + (elapsed or 0)
     if self._scaleElapsed < 0.25 then return end
     self._scaleElapsed = 0
+    if ns_drawQueued then return end
     local api = M.api
     if api and M.Stitched() then
       local host = WorldMapFrame and ns.Pins and ns.Pins.MapID and ns.Pins.MapID(WorldMapFrame)
@@ -62,7 +76,7 @@ local function refreshBlizzard()
   end
 end
 
-local function draw()
+draw = function()
   local api = M.api
   if not WorldMapFrame or not WorldMapFrame:IsShown() then
     if M.overlay then M.overlay:Hide() end
@@ -126,10 +140,12 @@ local function draw()
     end
   end
   if selected then
+    local foundSel = false
     for _, point in ipairs(points) do
       local targets = point.targets or {}
       for index = #targets, 1, -1 do
         if targets[index].key == selected then
+          foundSel = true
           if index > 1 then table.insert(targets, 1, table.remove(targets, index)) end
           point.lead, point.class = targets[1], targets[1].class
           local s = targets[1].sighting
@@ -141,20 +157,20 @@ local function draw()
         end
       end
     end
+    if not foundSel and ns.Targets and ns.Targets.Get and ns.Bounties and ns.Bounties.ForTarget and ns.Bounties.ForTarget(selected) then
+      local t = ns.Targets.Get(selected)
+      local s = t and t.lastSighting
+      local smap = type(s) == "table" and (tonumber(s.mapID) or (ns.Util and ns.Util.ZoneNameToMapID and ns.Util.ZoneNameToMapID(s.zoneName or s.zone)))
+      if smap and type(s.x) == "number" and type(s.y) == "number" then
+        local sx, sy = canvasPoint(api, { mapID = smap, x = s.x, y = s.y })
+        if sx and sy then
+          local lead = { key = selected, name = t.name, class = t.class, level = t.level, t = tonumber(s.t) or 0, sighting = s }
+          points[#points + 1] = { x = sx, y = sy, count = 1, intensity = 1, targets = { lead }, lead = lead, class = t.class }
+        end
+      end
+    end
   end
   ns.Pins.Sync(frame, M.pins, points)
-  refreshBlizzard()
-end
-
-local drawQueued = false
-local function queueDraw()
-  if not (C_Timer and C_Timer.After) then draw(); return end
-  if drawQueued then return end
-  drawQueued = true
-  C_Timer.After(0, function()
-    drawQueued = false
-    draw()
-  end)
 end
 
 function M.Redraw()
@@ -183,20 +199,20 @@ function M.Init()
       end,
       set = function(value)
         if ns.SettingsUI then ns.SettingsUI.Set("heatMap", value and true or false) end
-        draw()
+        queueDraw()
       end,
     })
   end
   if ns.Events and ns.Events.On then
     ns.Events.On("BOUNTY_SPOTTED", function()
-    if WorldMapFrame and WorldMapFrame:IsShown() then draw() end
+    if WorldMapFrame and WorldMapFrame:IsShown() then queueDraw() end
   end)
   end
   if WorldMapFrame and hooksecurefunc and WorldMapFrame.SetMapID then
-    hooksecurefunc(WorldMapFrame, "SetMapID", draw)
+    hooksecurefunc(WorldMapFrame, "SetMapID", queueDraw)
   end
   if WorldMapFrame and WorldMapFrame.HookScript then
-    WorldMapFrame:HookScript("OnShow", draw)
+    WorldMapFrame:HookScript("OnShow", queueDraw)
   end
   if ns.Diagnostics then ns.Diagnostics.Wrap(M, "Redraw", "map.OpenMapRedraw") end
   draw()

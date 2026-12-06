@@ -5,25 +5,46 @@ local S = ns.Sightings
 local MAX_SIGHTINGS, MAX_AGE, STALE, THROTTLE, RESCAN = 500, 30 * 86400, 120, 5, 2
 local lastSpot = {}
 
-local function prune(list, now)
-  local kept = {}
-  for _, record in ipairs(list or {}) do
-    if type(record) == "table" and type(record.t) == "number" and now - record.t <= MAX_AGE then kept[#kept + 1] = record end
+local function pruneInPlace(list, now)
+  if type(list) ~= "table" then return {} end
+  local oldest = list[1]
+  if type(oldest) == "table" and type(oldest.t) == "number" and now - oldest.t <= MAX_AGE and #list <= MAX_SIGHTINGS then
+    return list
   end
-  while #kept > MAX_SIGHTINGS do table.remove(kept, 1) end
-  return kept
+  local writeIdx = 0
+  for i = 1, #list do
+    local record = list[i]
+    if type(record) == "table" and type(record.t) == "number" and now - record.t <= MAX_AGE then
+      writeIdx = writeIdx + 1
+      list[writeIdx] = record
+    end
+  end
+  for i = writeIdx + 1, #list do list[i] = nil end
+  while #list > MAX_SIGHTINGS do table.remove(list, 1) end
+  return list
 end
 
 local function remember(target, record)
-  target.sightings = prune(target.sightings, ns.Util.Now())
-  for _, old in ipairs(target.sightings) do
-    if old.t == record.t and old.by == record.by then return false end
+  local now = ns.Util.Now()
+  local list = target.sightings
+  if type(list) ~= "table" then
+    list = {}
+    target.sightings = list
+  elseif not target._prunedAt or now - target._prunedAt >= 60 or #list >= MAX_SIGHTINGS then
+    target._prunedAt = now
+    list = pruneInPlace(list, now)
   end
-  target.sightings[#target.sightings + 1] = record
-  while #target.sightings > MAX_SIGHTINGS do table.remove(target.sightings, 1) end
-  ns.DB.Get().sightings[target.key] = target.sightings
-  local previous = target.lastSighting
-  if not previous or (tonumber(record.t) or 0) >= (tonumber(previous.t) or 0) then
+  local prev = target.lastSighting
+  if prev and prev.t == record.t and prev.by == record.by then return false end
+  for i = #list, 1, -1 do
+    local old = list[i]
+    if old.t == record.t and old.by == record.by then return false end
+    if (tonumber(old.t) or 0) < (tonumber(record.t) or 0) then break end
+  end
+  list[#list + 1] = record
+  if #list > MAX_SIGHTINGS then table.remove(list, 1) end
+  ns.DB.Get().sightings[target.key] = list
+  if not prev or (tonumber(record.t) or 0) >= (tonumber(prev.t) or 0) then
     target.lastSighting = record
     if record.mapID then ns.Targets.AddHeat(target.key, record.mapID, ns.Util.SameCharacter(record.by, ns.Util.PlayerName())) end
   end
@@ -118,9 +139,9 @@ function S.RecordExternal(name, info)
   if x and (x < 0 or x > 1) then x = nil end
   if y and (y < 0 or y > 1) then y = nil end
   local zone = ""
-  if mapID and mapID > 0 and C_Map and type(C_Map.GetMapInfo) == "function" then
-    local ok, mapInfo = pcall(C_Map.GetMapInfo, mapID)
-    if ok and type(mapInfo) == "table" and type(mapInfo.name) == "string" then zone = ns.Util.Sanitize(mapInfo.name, 80) end
+  if mapID and mapID > 0 and ns.Util and ns.Util.MapName then
+    local nameStr = ns.Util.MapName(mapID)
+    if nameStr then zone = ns.Util.Sanitize(nameStr, 80) end
   end
   if zone == "" then zone = ns.Util.Sanitize(info.zoneName or "", 80) end
   local target = ns.Targets.Touch(safeName, { class = info.class, level = tonumber(info.level), race = info.race, guild = info.guild, kills = tonumber(info.wins), deaths = tonumber(info.losses), zone = zone ~= "" and zone or nil, guid = info.guid })
@@ -131,6 +152,7 @@ function S.RecordExternal(name, info)
   return accepted
 end
 
+local lastSpotPrune = 0
 function S.Init()
   if S.frame then return end
   S.frame = CreateFrame("Frame")
@@ -144,7 +166,7 @@ function S.Init()
     local now, budget = ns.Util.Now(), 3
     for _, plate in ipairs(plates) do
       local unit = type(plate) == "table" and (plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit))
-      if unit and budget > 0 then
+      if unit and budget > 0 and (not UnitIsPlayer or UnitIsPlayer(unit)) and not UnitIsUnit(unit, "player") and (not UnitCanAttack or UnitCanAttack("player", unit)) then
         local guid = UnitGUID and UnitGUID(unit)
         if not ns.Util.IsSecret(guid) then
           local key = type(guid) == "string" and guid or unit
@@ -156,7 +178,8 @@ function S.Init()
         end
       end
     end
-    if now % 120 < 1 then
+    if now - lastSpotPrune >= 120 then
+      lastSpotPrune = now
       for key, timestamp in pairs(lastSpot) do if now - timestamp > 60 then lastSpot[key] = nil end end
     end
   end)

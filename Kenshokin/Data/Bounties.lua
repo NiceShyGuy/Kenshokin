@@ -5,8 +5,46 @@ local B = ns.Bounties
 local DAY = 86400
 local ACTIVE = { open = true, claimed = true, dispute = true }
 
+local activeList, activeByTarget, activeBuiltAt, activeNextExp, activeDirty, activeReportsRef = {}, {}, 0, 0, true, nil
+
+local function invalidateActive()
+  activeDirty = true
+end
+
+function B.InvalidateCache()
+  activeDirty = true
+end
+
 local function active(report, now)
   return type(report) == "table" and ACTIVE[report.state] == true and (tonumber(report.expires) or 0) > (now or ns.Util.Now())
+end
+
+local function ensureActive(now)
+  now = now or ns.Util.Now()
+  local db = ns.DB and ns.DB.Get and ns.DB.Get()
+  local reports = db and db.reports
+  if not reports then
+    activeList, activeByTarget, activeDirty = {}, {}, false
+    return activeList, activeByTarget
+  end
+  if not activeDirty and activeReportsRef == reports and now < activeNextExp and now >= activeBuiltAt and now - activeBuiltAt < 5 then
+    return activeList, activeByTarget
+  end
+  local list, byTarget, nextExp = {}, {}, math.huge
+  for _, report in pairs(reports) do
+    if type(report) == "table" and ACTIVE[report.state] == true then
+      local exp = tonumber(report.expires) or 0
+      if exp > now then
+        list[#list + 1] = report
+        if report.targetKey and not byTarget[report.targetKey] then
+          byTarget[report.targetKey] = report
+        end
+        if exp < nextExp then nextExp = exp end
+      end
+    end
+  end
+  activeList, activeByTarget, activeBuiltAt, activeNextExp, activeDirty, activeReportsRef = list, byTarget, now, nextExp, false, reports
+  return activeList, activeByTarget
 end
 
 local function recalc(key)
@@ -59,6 +97,7 @@ local function upgrade(existing, report)
     existing.updated = math.max(current, incoming)
   end
   existing.payoutObligation = obligation(existing)
+  invalidateActive()
   if ns.Beri then ns.Beri.Credit(existing)
   else recalc(existing.targetKey) end
   ns.Events.Emit("BOUNTY_CHANGED", existing)
@@ -71,6 +110,7 @@ local function save(report)
   if existing then return upgrade(existing, report) end
   db.reports[report.id] = report
   db.bounties[report.id] = report
+  invalidateActive()
   ns.Targets.Touch(report.target, { class = report.class, level = report.level, guild = report.guild })
   if ns.Beri then ns.Beri.Credit(report)
   else recalc(report.targetKey) end
@@ -214,19 +254,13 @@ function B.Import(report)
 end
 
 function B.ForTarget(key)
-  local now = ns.Util.Now()
-  for _, report in pairs(ns.DB.Get().reports) do
-    if report.targetKey == key and active(report, now) then return report end
-  end
-  return nil
+  if not key then return nil end
+  local _, byTarget = ensureActive()
+  return byTarget[key]
 end
 
 function B.List()
-  local out, now = {}, ns.Util.Now()
-  for _, report in pairs(ns.DB.Get().reports) do
-    if active(report, now) then out[#out + 1] = report end
-  end
-  return out
+  return (ensureActive())
 end
 
 function B.HasReward(report)
@@ -242,6 +276,7 @@ function B.Delete(reportID)
   if not report then return false end
   local key = report.targetKey
   db.reports[reportID] = nil
+  invalidateActive()
   recalc(key)
   ns.Events.Emit("BOUNTY_CHANGED", report)
   return true
@@ -252,6 +287,7 @@ function B.PurgeOrigin(origin)
   for id, report in pairs(db.reports) do
     if report.origin == origin then db.reports[id], db.bounties[id] = nil, nil; keys[report.targetKey] = true; changed = changed + 1 end
   end
+  if changed > 0 then invalidateActive() end
   for key in pairs(keys) do recalc(key) end
   if changed > 0 then ns.Events.Emit("BOUNTY_CHANGED") end
   return changed
@@ -283,6 +319,7 @@ function B.Settle(targetKey, hunter, quiet)
       ns.Events.Emit("BOUNTY_CHANGED", report)
     end
   end
+  invalidateActive()
   recalc(targetKey)
   return true
 end
@@ -290,23 +327,27 @@ end
 function B.Sweep()
   local now = ns.Util.Now()
   local db = ns.DB.Get()
-  local changed = false
+  local dirtyKeys = nil
   for id, report in pairs(db.reports) do
     local exp = tonumber(report.sourceExpires) or tonumber(report.expires) or 0
     if report.state == "open" and exp <= now then
       report.state, report.updated = "expired", now
-      recalc(report.targetKey)
-      changed = true
+      dirtyKeys = dirtyKeys or {}
+      if report.targetKey then dirtyKeys[report.targetKey] = true end
     end
     if report.state == "expired" then
       local key = report.targetKey
       db.reports[id] = nil
       db.bounties[id] = nil
-      recalc(key)
-      changed = true
+      dirtyKeys = dirtyKeys or {}
+      if key then dirtyKeys[key] = true end
     end
   end
-  if changed then ns.Events.Emit("BOUNTY_CHANGED") end
+  if dirtyKeys then
+    invalidateActive()
+    for key in pairs(dirtyKeys) do recalc(key) end
+    ns.Events.Emit("BOUNTY_CHANGED")
+  end
 end
 
 function B.SetState(reportID, state, actor)
@@ -341,6 +382,7 @@ function B.SetState(reportID, state, actor)
     return false
   end
   report.state, report.updated = state, now
+  invalidateActive()
   recalc(report.targetKey)
   ns.Events.Emit("BOUNTY_CHANGED", report)
   return true
@@ -349,6 +391,7 @@ end
 function B.NoteSource(origin, originRef, sourceState, verified)
   local report = ns.DB.Get().reports[tostring(origin) .. ":" .. tostring(originRef)]
   if not report then return false end
+  local prevSource, prevVerified, prevState = report.sourceState, report.verified, report.state
   report.sourceState = sourceState
   if verified then report.verified, report.passive = true, false end
   if report.verified and (sourceState == "paid" or sourceState == "declined" or sourceState == "void") then
@@ -360,7 +403,11 @@ function B.NoteSource(origin, originRef, sourceState, verified)
       report.state = "declined"
     end
   end
+  if report.sourceState == prevSource and report.verified == prevVerified and report.state == prevState then
+    return true
+  end
   report.payoutObligation = obligation(report)
+  invalidateActive()
   recalc(report.targetKey)
   ns.Events.Emit("BOUNTY_CHANGED", report)
   return true

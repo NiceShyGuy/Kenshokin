@@ -39,10 +39,23 @@ end
 local mapGeometry, mapGeometryRetryAt = {}, {}
 
 local function skin(f, bg, border)
-  f:SetBackdrop(BACKDROP)
+  if not f._skinned then
+    f:SetBackdrop(BACKDROP)
+    f._skinned = true
+  end
   f:SetBackdropColor(bg[1], bg[2], bg[3], bg[4])
   f:SetBackdropBorderColor(border[1], border[2], border[3], border[4])
 end
+
+local BG_TARGETING = { 0.36, 0.08, 0.08, 0.95 }
+local BG_BOUNTY_KOS = { 0.22, 0.16, 0.05, 0.95 }
+local BG_IGNORED = { 0.10, 0.10, 0.11, 0.92 }
+local BG_DEFAULT = { 0.08, 0.09, 0.12, 0.90 }
+local BR_TARGETING = { 0.92, 0.22, 0.22, 1 }
+local BR_BOUNTY = { 0.95, 0.72, 0.22, 1 }
+local BR_KOS = { 0.80, 0.58, 0.18, 1 }
+local BR_IGNORED = { 0.38, 0.38, 0.42, 0.9 }
+local BR_DEFAULT = { 0.20, 0.23, 0.30, 0.90 }
 
 local function iconButton(parent, texture, title, description, onClick, x, rotation, size)
   local s = size or 16
@@ -1002,23 +1015,24 @@ local function scanUnit(unit, source)
   return key
 end
 
+local plateSeen = {}
 local function scanPlates()
   if not (C_NamePlate and C_NamePlate.GetNamePlates) then return end
   local ok, plates = pcall(C_NamePlate.GetNamePlates)
   if not ok or type(plates) ~= "table" then return end
-  local seen = {}
+  for k in pairs(plateSeen) do plateSeen[k] = nil end
   for _, plate in ipairs(plates) do
     local unit = type(plate) == "table" and (plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit))
     if unit then
       local key = scanUnit(unit, "plate")
-      if key then seen[unit] = key end
+      if key then plateSeen[unit] = key end
     end
   end
   local now = ns.Util.Now()
   for key, entry in pairs(live) do
     if entry.plateUnit then
       -- A removed plate, or the same plate token reused by a different player, drops the stale row.
-      if seen[entry.plateUnit] ~= key then dropLive(key) elseif now - (entry.lastSeen or 0) > LIVE_TTL then dropLive(key) end
+      if plateSeen[entry.plateUnit] ~= key then dropLive(key) elseif now - (entry.lastSeen or 0) > LIVE_TTL then dropLive(key) end
     elseif now - (entry.lastSeen or 0) > LIVE_TTL then
       dropLive(key)
     end
@@ -1055,8 +1069,8 @@ end
 
 function N.Refresh()
   if not frame or not frame:IsShown() then return end
-  syncKOS()
   local modeKey = LIST_KEYS[listMode] or "nearby"
+  if modeKey == "kos" then syncKOS() end
   local list
   if modeKey == "nearby" then
     list = (nearbyItems())
@@ -1136,17 +1150,17 @@ function N.Refresh()
       local isIgnored = item.ignored == true
       local bg
       if item.targetingMe then
-        bg = { 0.36, 0.08, 0.08, 0.95 }
+        bg = BG_TARGETING
       elseif isBounty or isKos then
-        bg = { 0.22, 0.16, 0.05, 0.95 }
+        bg = BG_BOUNTY_KOS
       elseif isIgnored then
-        bg = { 0.10, 0.10, 0.11, 0.92 }
+        bg = BG_IGNORED
       elseif cc then
         bg = { (cc.r or 0.5) * 0.45, (cc.g or 0.5) * 0.45, (cc.b or 0.5) * 0.45, 0.92 }
       else
-        bg = { 0.08, 0.09, 0.12, 0.90 }
+        bg = BG_DEFAULT
       end
-      local br = item.targetingMe and { 0.92, 0.22, 0.22, 1 } or (isBounty and { 0.95, 0.72, 0.22, 1 }) or (isKos and { 0.80, 0.58, 0.18, 1 }) or (isIgnored and { 0.38, 0.38, 0.42, 0.9 }) or (cc and { (cc.r or 0.5) * 0.7, (cc.g or 0.5) * 0.7, (cc.b or 0.5) * 0.7, 0.9 }) or { 0.20, 0.23, 0.30, 0.90 }
+      local br = item.targetingMe and BR_TARGETING or (isBounty and BR_BOUNTY) or (isKos and BR_KOS) or (isIgnored and BR_IGNORED) or (cc and { (cc.r or 0.5) * 0.7, (cc.g or 0.5) * 0.7, (cc.b or 0.5) * 0.7, 0.9 }) or BR_DEFAULT
       skin(r, bg, br)
       r.skull:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcon_" .. tostring(item.raidIcon or 8))
       r.skull:SetShown(isKos)
@@ -1184,7 +1198,7 @@ function N.Refresh()
       frame:SetHeight(math.max(22, contentH))
     end
   end
-  queueStatsRefresh()
+  if statsFrame and statsFrame:IsShown() then queueStatsRefresh() end
 end
 
 function N.SetListMode(mode)
@@ -1274,6 +1288,7 @@ end
 
 function N.Init()
   if frame then
+    syncKOS()
     N.SetEnabled(N.IsEnabled())
     return true
   end
@@ -1483,7 +1498,7 @@ function N.Init()
     self.dirT = (self.dirT or 0) + elapsed
     if self.dirT >= 0.03 then
       self.dirT = 0
-      if arrowFrame then updateTargetArrow() end
+      if arrowFrame and (arrowFrame:IsShown() or testTracker or next(live) ~= nil) then updateTargetArrow() end
     end
     self.t = (self.t or 0) + elapsed
     if self.t >= 5 then
@@ -1498,6 +1513,7 @@ end
 
 ns.Events.On("BOUNTY_CHANGED", function()
   bountyTargets = nil
+  syncKOS()
   if frame then queueRefresh() end
-  queueStatsRefresh()
+  if statsFrame and statsFrame:IsShown() then queueStatsRefresh() end
 end)

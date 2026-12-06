@@ -422,7 +422,6 @@ discordBtn:SetPoint("LEFT", closeClaimBtn, "RIGHT", 8, 0)
 local mapBtn = makeBtn(detailCard, "Map", 90, 26, function()
   if not selectedReport then return end
   if ns.Pins then ns.Pins.selectedTargetKey = selectedReport.targetKey end
-  if ns.Heat and ns.Heat.Invalidate then ns.Heat.Invalidate() end
   local mapID, x, y = lastSightingLocation(selectedReport.targetKey)
   if mapID then openMapTo(mapID, x, y) end
 end)
@@ -811,11 +810,7 @@ local function placeText(key)
   local target = ns.Targets and ns.Targets.Get and ns.Targets.Get(key)
   local s = target and target.lastSighting
   if type(s) ~= "table" then return "" end
-  local z
-  if tonumber(s.mapID) and tonumber(s.mapID) > 0 and C_Map and type(C_Map.GetMapInfo) == "function" then
-    local ok, info = pcall(C_Map.GetMapInfo, tonumber(s.mapID))
-    if ok and type(info) == "table" and type(info.name) == "string" and info.name ~= "" then z = info.name end
-  end
+  local z = ns.Util and ns.Util.MapName and ns.Util.MapName(s.mapID)
   if not z or z == "" then z = s.zoneName or s.zone or target.zone end
   local coords = (type(s.x) == "number" and type(s.y) == "number") and string.format(" (%.1f, %.1f)", s.x * 100, s.y * 100) or ""
   local ago = seenAgo(s.t)
@@ -1192,7 +1187,7 @@ local boardDirty = true
 function M.Refresh()
   if activeTab == 1 then
     local now = ns.Util and ns.Util.Now and ns.Util.Now() or 0
-    if now - lastAdapterSync >= 30 then
+    if now - lastAdapterSync >= 120 then
       lastAdapterSync = now
       local added = false
       if ns.BankaiHubAdapter and ns.BankaiHubAdapter.ImportSavedVariables and (ns.BankaiHubAdapter.ImportSavedVariables() or 0) > 0 then added = true end
