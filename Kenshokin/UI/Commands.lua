@@ -90,6 +90,40 @@ function ns.Commands.Run(text)
   elseif command == "layer" then
     local label, source = ns.Layer.Current()
     print(string.format("Kenshokin: %s (%s).", label, source or "unread"))
+  elseif command == "ignore" then
+    if rest == "" or extra == "list" then
+      local db = ns.DB.Get()
+      local any = false
+      for key, entry in pairs(db.ignored or {}) do
+        any = true
+        print(string.format("Kenshokin: ignoring %s", (type(entry) == "table" and entry.name) or key))
+      end
+      if not any then print("Kenshokin: no ignored players.") end
+    elseif ns.Nearby and ns.Nearby.ToggleIgnore then
+      local added = ns.Nearby.ToggleIgnore(rest)
+      if added == nil then print("Kenshokin: invalid name.") end
+    else
+      print("Kenshokin: nearby list is unavailable.")
+    end
+  elseif command == "kos" then
+    if rest == "" or extra == "list" then
+      local db = ns.DB.Get()
+      local any = false
+      for key, entry in pairs(db.kos or {}) do
+        any = true
+        print(string.format("Kenshokin: KOS %s", (type(entry) == "table" and entry.name) or key))
+      end
+      if not any then print("Kenshokin: KOS is empty.") end
+    elseif extra == "remove" then
+      local name = rest:match("^%S+%s*(.-)$")
+      if name ~= "" and ns.Nearby and ns.Nearby.RemoveKOS then
+        print(ns.Nearby.RemoveKOS(name) and "Kenshokin: removed from KOS." or "Kenshokin: not in KOS.")
+      end
+    elseif ns.Nearby and ns.Nearby.AddKOS then
+      print(ns.Nearby.AddKOS(rest) and "Kenshokin: added to KOS." or "Kenshokin: invalid name.")
+    else
+      print("Kenshokin: nearby list is unavailable.")
+    end
   elseif command == "map" then
     if extra == "off" or extra == "on" then ns.SettingsUI.Set("heatMap", extra == "on") end
     print("Kenshokin: heat map is " .. tostring(ns.SettingsUI.Get("heatMap")) .. ".")
@@ -116,7 +150,7 @@ function ns.Commands.Run(text)
   elseif command == "dump" then
     print(ns.Commands.DumpText())
   else
-    local help = ns.Locale and ns.Locale("HELP") or "post, board, heat, top, ban list, ban clear, spy, dispute, layer, map, popup, sync, adapters, dump, export, import, phase0."
+    local help = ns.Locale and ns.Locale("HELP") or "post, board, heat, top, ban list, ban clear, ignore, kos, spy, dispute, layer, map, popup, sync, adapters, dump, export, import, phase0."
     print("Kenshokin: /kk " .. help)
     ns.MainWindow.Toggle()
   end

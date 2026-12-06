@@ -1,11 +1,21 @@
 # Change Log
 
+## 0.1.9
+
+- Made the main Kenshokin window resizable (`920x560` to `1400x1000`) with a bottom-right resize grip.
+- Added **Max nameplate distance (41y)** setting (enabled by default, sets `/console nameplateMaxDistance 41`).
+- Enemy Statistics: removed `Ctrl+Right-click` KOS toggle; right-clicking to post a bounty now automatically adds the player to KOS.
+- Imported all active bounties (including multi-word names and cross-faction/all-source companion bounties) from `BankaiHub`, `HeadHunter`, and `WantedDeadOrDead`, and properly sync/close expired or withdrawn bounties.
+- Added relative `Last seen` timestamps to Bounty Board rows and detail text; fixed the **Map** button and heat-map pins for zone-only sightings, and restricted heat-map pins strictly to active open Bounty Board targets.
+- Eliminated UI and `CHAT_MSG_ADDON` frame stutters (single-pass bulk adapter import, active-tab-only refresh, row-selection pooling without full board rebuilds, coalesced OpenMap redraws, and skipping redundant `WNTD` / `BANKAIHUB` / `GUILD_ROSTER_UPDATE` work).
+
 ## 0.1.8
 
 - Added the optional tracking arrow for your current target or a recent enemy targeting you; the beta setting is off by default.
 - Improved arrow bearings using live unit world positions, player facing, and map-axis geometry; `/kk test tracker` now forces a visible preview, with `/kk test tracker off` to disable it.
 - Fixed the targeting-arrow checkbox layout and shortened the proof-screenshot and Wanted nearby-window labels.
 - Nearby rows for enemies targeting you retain the red background and show the enemy's class-colored name when available.
+- Windows now follow the client Accessibility font size and rescale to stay on screen at any UI scale.
 
 ## 0.1.7
 

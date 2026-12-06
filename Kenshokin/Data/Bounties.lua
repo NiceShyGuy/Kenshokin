@@ -177,8 +177,9 @@ if ns.Diagnostics then ns.Diagnostics.Wrap(B, "ImportWire", "bounty.ImportWire")
 
 function B.Import(report)
   if type(report) ~= "table" then return false end
-  report.target = ns.Util.SafeName(report.target)
-  if not report.target then return false end
+  local rawTarget = type(report.target) == "string" and report.target:match("^%s*(.-)%s*$") or ""
+  report.target = ns.Util.SafeName(report.target) or (rawTarget ~= "" and ns.Util.Sanitize(rawTarget, 40) or nil)
+  if not report.target or report.target == "" then return false end
   report.targetKey = ns.Util.NameKey(report.target)
   report.origin = tostring(report.origin or "unknown"):gsub("[^%w_%-]", ""):sub(1, 32)
   report.originRef = tostring(report.originRef or report.id or ns.Util.NewID(report.origin)):gsub("[%c:;~,|]", ""):sub(1, 80)
@@ -288,13 +289,24 @@ end
 
 function B.Sweep()
   local now = ns.Util.Now()
-  for _, report in pairs(ns.DB.Get().reports) do
-    if report.state == "open" and (tonumber(report.expires) or 0) <= now then
+  local db = ns.DB.Get()
+  local changed = false
+  for id, report in pairs(db.reports) do
+    local exp = tonumber(report.sourceExpires) or tonumber(report.expires) or 0
+    if report.state == "open" and exp <= now then
       report.state, report.updated = "expired", now
       recalc(report.targetKey)
-      ns.Events.Emit("BOUNTY_CHANGED", report)
+      changed = true
+    end
+    if report.state == "expired" then
+      local key = report.targetKey
+      db.reports[id] = nil
+      db.bounties[id] = nil
+      recalc(key)
+      changed = true
     end
   end
+  if changed then ns.Events.Emit("BOUNTY_CHANGED") end
 end
 
 function B.SetState(reportID, state, actor)

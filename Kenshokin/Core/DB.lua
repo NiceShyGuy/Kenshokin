@@ -10,7 +10,7 @@ local LEGACY_CHAR = "KenshokinCharDB"
 local SCHEMA = 7
 local TABLES = {
   "bounties", "targets", "reports", "bans", "peers", "confirmedKills", "enemySightings",
-  "sightings", "claims", "mailQueue", "knownGuilds", "stats", "assemblies",
+  "sightings", "claims", "mailQueue", "knownGuilds", "stats", "assemblies", "kos", "ignored",
 }
 
 local function tableOrEmpty(parent, key)
@@ -40,7 +40,7 @@ local function defaults(settings)
     guildSync = false, guildDiscovery = false, groupSync = true, sound = true, soundID = 8959, flash = true,
     heatMap = true, mapWindow = "30d", bankaiChannel = true, bankaiLanes = true,
     shareSightings = true, privacyCoords = false, sawIntro = false, nearby = true, proofShots = true, disableWantedNearby = true, disableBankaiEnemyList = true,
-    targetArrow = false,
+    targetArrow = false, nameplateMaxDistance = true, nearbyList = 1, statsList = 1,
   }
   for key, value in pairs(values) do
     if settings[key] == nil then settings[key] = value end

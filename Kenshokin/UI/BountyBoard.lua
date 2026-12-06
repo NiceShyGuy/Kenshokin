@@ -14,8 +14,10 @@ local function visible(report, filters)
   if filters.reward == "none" and report.reward and report.reward.kind ~= "none" then return false end
   if filters.trust == "verified" and report.verified ~= true then return false end
   if filters.trust == "unverified" and report.verified == true then return false end
-  local targetObj = ns.Targets and ns.Targets.Get and ns.Targets.Get(report.targetKey)
-  if ns.Util and ns.Util.IsEnemyTarget and not ns.Util.IsEnemyTarget(targetObj, report) then return false end
+  if filters.enemyOnly then
+    local targetObj = ns.Targets and ns.Targets.Get and ns.Targets.Get(report.targetKey)
+    if ns.Util and ns.Util.IsEnemyTarget and not ns.Util.IsEnemyTarget(targetObj, report) then return false end
+  end
   local query = tostring(filters.query or ""):lower()
   if query ~= "" then
     local zone, guild = "", report.guild or ""

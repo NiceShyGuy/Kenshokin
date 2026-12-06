@@ -158,7 +158,7 @@ local function importPosters(posters, enemies, now, bountyPay, activeRefs)
   local hh = _G.HeadHunter
   local count = 0
   for id, p in pairs(posters) do
-    if type(p) == "table" and p.target and not tostring(p.target):find("^guid:") then
+    if type(p) == "table" and p.target then
       local copper = math.floor(tonumber(p.gold) or 0)
       local untilT = tonumber(p["until"]) or (now + 7 * 86400)
       local created = tonumber(p.t) or now
@@ -192,23 +192,34 @@ local function importPosters(posters, enemies, now, bountyPay, activeRefs)
         if okAct then hhActive = resAct == true end
       end
       if target and copper > 0 and copper <= 2147483647 and untilT > now and not paid and hhActive and ns.Bounties then
-        if activeRefs then activeRefs[ref] = true end
-        local ok = ns.Bounties.Import({
-          target = target,
-          poster = poster,
-          origin = "headhunter",
-          originRef = ref,
-          reward = { kind = "gold", amount = copper },
-          note = (tonumber(p.reason) and REASONS[tonumber(p.reason)]) or "HeadHunter bounty",
-          created = created,
-          sourceExpires = untilT,
-          expires = created + 30 * 86400,
-          verified = false,
-          passive = true,
-        })
-        if ok then count = count + 1 end
+        local cleanRef = ref:gsub("[%c:;~,|]", ""):sub(1, 80)
+        if activeRefs then activeRefs[cleanRef] = true end
+        local kdb = ns.DB and ns.DB.Get and ns.DB.Get()
+        local existing = kdb and kdb.reports and kdb.reports["headhunter:" .. cleanRef]
+        if existing then
+          if existing.state == "void" then
+            existing.state = "open"
+            if ns.Beri then ns.Beri.Credit(existing) end
+            if ns.Events then ns.Events.Emit("BOUNTY_CHANGED", existing) end
+          end
+        else
+          local ok = ns.Bounties.Import({
+            target = target,
+            poster = poster,
+            origin = "headhunter",
+            originRef = ref,
+            reward = { kind = "gold", amount = copper },
+            note = (tonumber(p.reason) and REASONS[tonumber(p.reason)]) or "HeadHunter bounty",
+            created = created,
+            sourceExpires = untilT,
+            expires = created + 30 * 86400,
+            verified = false,
+            passive = true,
+          })
+          if ok then count = count + 1 end
+        end
       elseif ns.Bounties and ns.Bounties.NoteSource then
-        ns.Bounties.NoteSource("headhunter", ref, paid and "paid" or "void", true)
+        ns.Bounties.NoteSource("headhunter", ref:gsub("[%c:;~,|]", ""):sub(1, 80), paid and "paid" or "void", true)
       end
     end
   end
@@ -271,20 +282,26 @@ function A.Init()
   if type(db) ~= "table" then return false end
   local now = ns.Util.Now()
   local activeRefs = {}
+  local bulk = not A.bulkImported
+  A.bulkImported = true
   local count = importPosters(db.posters, db.enemies, now, db.bountyPay, activeRefs)
-  importReports(db.reports)
-  importHotspots(db.hotspots)
+  if bulk then
+    importReports(db.reports)
+    importHotspots(db.hotspots)
+  end
   if type(db.homes) == "table" then
     for _, home in pairs(db.homes) do
       if type(home) == "table" then
         count = count + importPosters(home.posters, home.enemies, now, home.bountyPay or db.bountyPay, activeRefs)
-        importReports(home.reports)
-        importHotspots(home.hotspots)
+        if bulk then
+          importReports(home.reports)
+          importHotspots(home.hotspots)
+        end
       end
     end
   end
   local kdb = ns.DB and ns.DB.Get and ns.DB.Get()
-  if kdb and type(kdb.reports) == "table" and ns.Bounties and ns.Bounties.NoteSource then
+  if next(activeRefs) ~= nil and kdb and type(kdb.reports) == "table" and ns.Bounties and ns.Bounties.NoteSource then
     local toClose = {}
     for _, report in pairs(kdb.reports) do
       if type(report) == "table" and report.origin == "headhunter" and report.state == "open"

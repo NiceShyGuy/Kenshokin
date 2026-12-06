@@ -4,18 +4,29 @@ ns.Nearby = {}
 local N = ns.Nearby
 
 local LIVE_TTL = 60
+local NEARBY_TTL = 15
+local MAX_NEARBY_DIST_SQ = 3600
+local PLATE_SCAN_INTERVAL = 0.2
 local BACKDROP = {
   bgFile = "Interface\\Buttons\\WHITE8X8",
   edgeFile = "Interface\\Buttons\\WHITE8X8",
   edgeSize = 1,
 }
 
+local LIST_LABELS = { "Nearby", "Last Hour", "Ignore", "KOS" }
+local LIST_KEYS = { "nearby", "hour", "ignore", "kos" }
+local STATS_LABELS = { "Statistics", "Nearby", "Last Hour", "Ignore", "KOS" }
+local STATS_KEYS = { "stats", "nearby", "hour", "ignore", "kos" }
+local listMode = 1
+local statsMode = 1
+
 local live = {}
-local frame, titleText, warnBanner, listBtn, clearBtn, closeBtn
+local frame, titleText, warnBanner, statsBtn, clearBtn, closeBtn, prevBtn, nextBtn
 local listScroll, listChild, explicitHeight
 local arrowFrame, arrowRing, arrowTex, arrowLabel
 local testTracker = false
-local statsFrame, statsSearch, statsRows, statsSort, statsAsc = nil, nil, {}, "lastSeen", false
+local statsFrame, statsScroll, statsChild, statsSearch, statsRows, statsSort, statsAsc = nil, nil, nil, nil, {}, "lastSeen", false
+local statsTitle, statsPrevBtn, statsNextBtn
 local rows = {}
 local lastTargetingName, lastLossAt = nil, 0
 local atan2 = math.atan2 or function(y, x)
@@ -31,6 +42,62 @@ local function skin(f, bg, border)
   f:SetBackdrop(BACKDROP)
   f:SetBackdropColor(bg[1], bg[2], bg[3], bg[4])
   f:SetBackdropBorderColor(border[1], border[2], border[3], border[4])
+end
+
+local function iconButton(parent, texture, title, description, onClick, x, rotation, size)
+  local s = size or 16
+  local b = CreateFrame("Button", nil, parent)
+  b:SetSize(s, s)
+  b:SetPoint("TOPRIGHT", x or -4, -3)
+  b:SetNormalTexture(texture)
+  b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+  b:SetPushedTexture(texture)
+  local normal
+  if b.GetNormalTexture then normal = b:GetNormalTexture() end
+  if normal and normal.SetRotation and rotation then normal:SetRotation(rotation) end
+  local pushed
+  if b.GetPushedTexture then pushed = b:GetPushedTexture() end
+  if pushed and pushed.SetRotation and rotation then pushed:SetRotation(rotation) end
+  b:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+    GameTooltip:SetText(title or "", 0.95, 0.72, 0.22)
+    if description and description ~= "" then GameTooltip:AddLine(description, 1, 1, 1, true) end
+    GameTooltip:Show()
+  end)
+  b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  b:SetScript("OnClick", onClick)
+  return b
+end
+
+local function closeButton(parent, point, x, y, description, size)
+  local b = CreateFrame("Button", nil, parent, "UIPanelCloseButton")
+  if size then b:SetSize(size, size) end
+  b:SetPoint(point or "TOPRIGHT", x or 0, y or 0)
+  local function tip(self)
+    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+    GameTooltip:SetText("Close", 0.95, 0.72, 0.22)
+    if description then GameTooltip:AddLine(description, 1, 1, 1, true) end
+    GameTooltip:Show()
+  end
+  b:SetScript("OnEnter", tip)
+  b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  return b
+end
+
+local function scrollBarFor(sf)
+  if not sf then return nil end
+  local bar = sf.ScrollBar
+  if not bar and sf.GetName then
+    local name = sf:GetName()
+    if name then bar = _G[name .. "ScrollBar"] end
+  end
+  return bar
+end
+
+local function scrollToTop(sf)
+  if not sf then return end
+  local bar = scrollBarFor(sf)
+  if bar and bar.SetValue then bar:SetValue(0) else sf:SetVerticalScroll(0) end
 end
 
 local function ago(epoch)
@@ -98,10 +165,104 @@ local function levelDifficultyHex(level)
 end
 
 local ROLE_PRIORITY = {
-  PRIEST = 1, PALADIN = 1, SHAMAN = 1, DRUID = 1,
-  MAGE = 2, WARLOCK = 2, HUNTER = 2, ROGUE = 2,
-  WARRIOR = 3,
+  PRIEST = 1, PALADIN = 1, SHAMAN = 1, DRUID = 1, MONK = 1, EVOKER = 1,
+  MAGE = 2, WARLOCK = 2, HUNTER = 2, ROGUE = 2, DEMONHUNTER = 2,
+  WARRIOR = 3, DEATHKNIGHT = 3,
 }
+
+local function roleFor(class, unit)
+  if unit and UnitGroupRolesAssigned then
+    local ok, role = pcall(UnitGroupRolesAssigned, unit)
+    if ok and not ns.Util.IsSecret(role) then
+      if role == "HEALER" then return 1 end
+      if role == "DAMAGER" then return 2 end
+      if role == "TANK" then return 3 end
+    end
+  end
+  return ROLE_PRIORITY[class] or 2
+end
+
+local function unitDistanceSq(unit)
+  if not unit or not UnitDistanceSquared then return nil end
+  local ok, value = pcall(UnitDistanceSquared, unit)
+  if not ok or ns.Util.IsSecret(value) or type(value) ~= "number" then return nil end
+  return value
+end
+
+local function playRaidWarning()
+  local db = ns.DB and ns.DB.Get and ns.DB.Get()
+  local settings = db and db.settings
+  if settings and settings.sound == false then return end
+  if not PlaySound then return end
+  pcall(PlaySound, (_G.SOUNDKIT and _G.SOUNDKIT.RAID_WARNING) or 8959)
+end
+
+local function keyForName(name)
+  return name and ns.Util.NameKey(name) or nil
+end
+
+function N.IsIgnored(name)
+  local key = keyForName(name)
+  local db = key and ns.DB and ns.DB.Get and ns.DB.Get()
+  return not not (db and type(db.ignored) == "table" and db.ignored[key])
+end
+
+function N.IsKOS(name)
+  local key = keyForName(name)
+  local db = key and ns.DB and ns.DB.Get and ns.DB.Get()
+  return not not (db and type(db.kos) == "table" and db.kos[key])
+end
+
+function N.ToggleIgnore(name)
+  name = ns.Util.SafeName(name)
+  local key = keyForName(name)
+  local db = key and ns.DB and ns.DB.Get and ns.DB.Get()
+  if not (db and key) then return nil end
+  db.ignored = type(db.ignored) == "table" and db.ignored or {}
+  if db.ignored[key] then
+    db.ignored[key] = nil
+    if ns.Util.Print then ns.Util.Print("No longer ignoring " .. name .. ".") end
+    if frame and frame.IsShown and frame:IsShown() and N.Refresh then N.Refresh() end
+    return false
+  end
+  db.ignored[key] = { name = name, at = ns.Util.Now() }
+  if live[key] then live[key] = nil end
+  if lastTargetingName == name then lastTargetingName = nil; if warnBanner then warnBanner:Hide() end end
+  if ns.Util.Print then ns.Util.Print("Ignoring " .. name .. ".") end
+  if frame and frame.IsShown and frame:IsShown() and N.Refresh then N.Refresh() end
+  return true
+end
+
+function N.AddKOS(name, at)
+  name = ns.Util.SafeName(name)
+  local key = keyForName(name)
+  local db = key and ns.DB and ns.DB.Get and ns.DB.Get()
+  if not (db and key) then return false end
+  db.kos = type(db.kos) == "table" and db.kos or {}
+  if not db.kos[key] then db.kos[key] = { name = name, at = tonumber(at) or ns.Util.Now() } end
+  if frame and frame.IsShown and frame:IsShown() and N.Refresh then N.Refresh() end
+  return true
+end
+
+function N.RemoveKOS(name)
+  local key = keyForName(name)
+  local db = key and ns.DB and ns.DB.Get and ns.DB.Get()
+  if not (db and type(db.kos) == "table" and db.kos[key]) then return false end
+  db.kos[key] = nil
+  if frame and frame.IsShown and frame:IsShown() and N.Refresh then N.Refresh() end
+  return true
+end
+
+function N.ToggleKOS(name)
+  if N.IsKOS(name) then
+    N.RemoveKOS(name)
+    if ns.Util.Print then ns.Util.Print("Removed " .. tostring(name) .. " from KOS.") end
+    return false
+  end
+  N.AddKOS(name)
+  if ns.Util.Print then ns.Util.Print("Added " .. tostring(name) .. " to KOS.") end
+  return true
+end
 
 local function targetUnit(unit)
   if not (UnitExists and UnitExists(unit)) then return nil end
@@ -252,6 +413,8 @@ local function storeSighting(info, winDelta, lossDelta)
     level = info.level or prev.level,
     zone = info.zone or prev.zone,
     lastSeen = info.lastSeen or prev.lastSeen or ns.Util.Now(),
+    x = info.x or prev.x,
+    y = info.y or prev.y,
     wins = (tonumber(prev.wins) or 0) + (winDelta or 0),
     losses = (tonumber(prev.losses) or 0) + (lossDelta or 0),
   }
@@ -269,7 +432,21 @@ local function isBountyTarget(key)
   return bountyTargets[key] == true
 end
 
-ns.Events.On("BOUNTY_CHANGED", function() bountyTargets = nil end)
+local function syncKOS()
+  local db = ns.DB and ns.DB.Get and ns.DB.Get()
+  if not db then return end
+  db.kos = type(db.kos) == "table" and db.kos or {}
+  if not (ns.Bounties and ns.Bounties.List) then return end
+  for _, report in ipairs(ns.Bounties.List()) do
+    local key = report.targetKey
+    if key and report.target and not db.kos[key] then
+      db.kos[key] = { name = report.target, at = tonumber(report.created) or ns.Util.Now() }
+    end
+    if key and ns.Targets and ns.Targets.Get and not ns.Targets.Get(key) then
+      ns.Targets.Touch(report.target)
+    end
+  end
+end
 
 local RAID_ICON_ORDER = { 8, 7, 6, 4, 3, 2, 1, 5 }
 
@@ -300,46 +477,182 @@ local function markSkullIfBounty(unit, key)
   return chosen
 end
 
-local function refreshStats()
-  if not statsFrame or not statsFrame:IsShown() then return end
-  local db = ns.DB and ns.DB.Get and ns.DB.Get()
-  local sightings = db and db.enemySightings or {}
-  local q = statsSearch and (statsSearch:GetText() or ""):lower() or ""
-  local list = {}
-  for key, entry in pairs(sightings) do
-    if type(entry) == "table" and entry.name then
-      local matchQ = q == "" or entry.name:lower():find(q, 1, true) or tostring(entry.zone or ""):lower():find(q, 1, true)
-      if matchQ then
-        local bounty = ns.Bounties and ns.Bounties.ForTarget and ns.Bounties.ForTarget(key) or false
-        list[#list + 1] = {
-          key = key,
-          name = entry.name,
-          level = tonumber(entry.level) or 0,
-          class = entry.class or "-",
-          wins = tonumber(entry.wins) or 0,
-          losses = tonumber(entry.losses) or 0,
-          zone = entry.zone or "-",
-          lastSeen = tonumber(entry.lastSeen) or 0,
-          bounty = bounty,
-        }
-      end
+local function targetInfo(key, fallbackName)
+  local db = ns.DB and ns.DB.Get and ns.DB.Get() or {}
+  local rec = type(db.enemySightings) == "table" and db.enemySightings[key] or nil
+  local target = type(db.targets) == "table" and db.targets[key] or nil
+  local name = (type(rec) == "table" and rec.name) or (type(target) == "table" and target.name) or fallbackName or key
+  local zone = (type(rec) == "table" and rec.zone) or (type(target) == "table" and target.zone) or ""
+  local rx = (type(rec) == "table" and tonumber(rec.x)) or (type(target) == "table" and tonumber(target.x))
+  local ry = (type(rec) == "table" and tonumber(rec.y)) or (type(target) == "table" and tonumber(target.y))
+  if zone ~= "" and rx and ry then
+    zone = string.format("%s (%.0f, %.0f)", zone, rx, ry)
+  end
+  return {
+    key = key,
+    name = name,
+    class = (type(rec) == "table" and rec.class) or (type(target) == "table" and target.class),
+    level = tonumber(type(rec) == "table" and rec.level) or tonumber(type(target) == "table" and target.level) or 0,
+    zone = zone,
+    lastSeen = tonumber(type(rec) == "table" and rec.lastSeen) or tonumber(type(target) == "table" and target.lastSeen) or 0,
+    wins = tonumber(type(rec) == "table" and rec.wins) or tonumber(type(target) == "table" and target.kills) or 0,
+    losses = tonumber(type(rec) == "table" and rec.losses) or tonumber(type(target) == "table" and target.deaths) or 0,
+    bounty = isBountyTarget(key) == true,
+    ignored = type(db.ignored) == "table" and db.ignored[key] ~= nil or false,
+    kos = (type(db.kos) == "table" and db.kos[key] ~= nil) or isBountyTarget(key) == true,
+  }
+end
+
+local function nearbyOrder(a, b)
+  if a.targetingMe ~= b.targetingMe then return a.targetingMe == true end
+  if not a.targetingMe and a.bounty ~= b.bounty then return a.bounty == true end
+  local aRole, bRole = a.role or 2, b.role or 2
+  if aRole ~= bRole then return aRole < bRole end
+  local ad, bd = a.distSq or math.huge, b.distSq or math.huge
+  if ad ~= bd then return ad < bd end
+  if (a.lastSeen or 0) ~= (b.lastSeen or 0) then return (a.lastSeen or 0) > (b.lastSeen or 0) end
+  return tostring(a.name) < tostring(b.name)
+end
+
+local function nearbyItems()
+  local db = ns.DB and ns.DB.Get and ns.DB.Get() or {}
+  local now, list, targeting = ns.Util.Now(), {}, 0
+  for key, entry in pairs(live) do
+    local age = now - (entry.lastSeen or 0)
+    local dist = tonumber(entry.distSq)
+    if age <= NEARBY_TTL and (not dist or dist <= MAX_NEARBY_DIST_SQ) then
+      local item = targetInfo(key, entry.name)
+      item.name, item.class, item.level, item.zone = entry.name or item.name, entry.class or item.class, tonumber(entry.level) or item.level, entry.zone or item.zone
+      item.lastSeen, item.targetingMe, item.unit = entry.lastSeen or now, entry.targetingMe == true, entry.unit
+      item.bounty, item.kos, item.raidIcon = isBountyTarget(key) == true, (isBountyTarget(key) == true or N.IsKOS(entry.name)), entry.raidIcon
+      item.role, item.distSq = roleFor(entry.class, entry.unit), dist
+      if item.targetingMe then targeting = targeting + 1 end
+      list[#list + 1] = item
+    elseif age > NEARBY_TTL and not entry.targetingMe and not entry.plateUnit then
+      live[key] = nil
     end
   end
+  table.sort(list, nearbyOrder)
+  return list, targeting
+end
+
+local function hourItems()
+  local db = ns.DB and ns.DB.Get and ns.DB.Get() or {}
+  local now, list = ns.Util.Now(), {}
+  for key, rec in pairs(type(db.enemySightings) == "table" and db.enemySightings or {}) do
+    if type(rec) == "table" and rec.name and now - (tonumber(rec.lastSeen) or 0) <= 3600 then
+      local item = targetInfo(key, rec.name)
+      item.role = roleFor(item.class)
+      list[#list + 1] = item
+    end
+  end
+  table.sort(list, function(a, b) return (a.lastSeen or 0) > (b.lastSeen or 0) end)
+  return list
+end
+
+local function ignoreItems()
+  local db = ns.DB and ns.DB.Get and ns.DB.Get() or {}
+  local list = {}
+  for key, entry in pairs(type(db.ignored) == "table" and db.ignored or {}) do
+    if type(entry) == "table" then
+      local item = targetInfo(key, entry.name)
+      item.lastSeen, item.ignored = tonumber(entry.at) or item.lastSeen, true
+      item.role = roleFor(item.class)
+      list[#list + 1] = item
+    end
+  end
+  table.sort(list, function(a, b) return (a.lastSeen or 0) > (b.lastSeen or 0) end)
+  return list
+end
+
+local function kosItems()
+  syncKOS()
+  local db = ns.DB and ns.DB.Get and ns.DB.Get() or {}
+  local list = {}
+  for key, entry in pairs(type(db.kos) == "table" and db.kos or {}) do
+    if type(entry) == "table" then
+      local item = targetInfo(key, entry.name)
+      item.lastSeen = math.max(item.lastSeen or 0, tonumber(entry.at) or 0)
+      item.kos = true
+      item.role = roleFor(item.class)
+      list[#list + 1] = item
+    end
+  end
+  table.sort(list, function(a, b) return (a.lastSeen or 0) > (b.lastSeen or 0) end)
+  return list
+end
+
+local function statisticsItems()
+  syncKOS()
+  local db = ns.DB and ns.DB.Get and ns.DB.Get() or {}
+  local list, seen = {}, {}
+  local function add(item)
+    if item and item.key and not seen[item.key] then
+      seen[item.key] = true
+      item.role = roleFor(item.class)
+      list[#list + 1] = item
+    end
+  end
+  for key, rec in pairs(type(db.enemySightings) == "table" and db.enemySightings or {}) do
+    if type(rec) == "table" and rec.name then add(targetInfo(key, rec.name)) end
+  end
+  for key, target in pairs(type(db.targets) == "table" and db.targets or {}) do
+    if type(target) == "table" and target.name and not seen[key] then add(targetInfo(key, target.name)) end
+  end
+  for _, report in ipairs(ns.Bounties and ns.Bounties.List and ns.Bounties.List() or {}) do
+    if report.targetKey and report.target and not seen[report.targetKey] then add(targetInfo(report.targetKey, report.target)) end
+  end
+  table.sort(list, function(a, b) return (a.lastSeen or 0) > (b.lastSeen or 0) end)
+  return list
+end
+
+local function itemsForMode(mode)
+  if mode == "nearby" then return (nearbyItems()) end
+  if mode == "hour" then return hourItems() end
+  if mode == "ignore" then return ignoreItems() end
+  if mode == "kos" then return kosItems() end
+  return statisticsItems()
+end
+
+local function sortValue(value)
+  local kind = type(value)
+  if kind == "number" then return value end
+  if kind == "boolean" then return value and 1 or 0 end
+  return tostring(value or ""):lower()
+end
+
+local function refreshStats()
+  if not statsFrame or not statsFrame:IsShown() then return end
+  syncKOS()
+  local list = itemsForMode(STATS_KEYS[statsMode] or "stats")
+  local q = statsSearch and (statsSearch:GetText() or ""):lower() or ""
+  if q ~= "" then
+    local filtered = {}
+    for _, item in ipairs(list) do
+      local name = tostring(item.name or ""):lower()
+      local zone = tostring(item.zone or ""):lower()
+      local class = tostring(item.class or ""):lower()
+      if name:find(q, 1, true) or zone:find(q, 1, true) or class:find(q, 1, true) then filtered[#filtered + 1] = item end
+    end
+    list = filtered
+  end
+  local sortKey = statsSort or "lastSeen"
   table.sort(list, function(a, b)
-    local va, vb = a[statsSort], b[statsSort]
-    if va == vb then return a.name < b.name end
+    local va, vb = sortValue(a[sortKey]), sortValue(b[sortKey])
+    if va == vb then return tostring(a.name or "") < tostring(b.name or "") end
     if statsAsc then return va < vb else return va > vb end
   end)
 
-  local maxRows = math.min(#list, 14)
+  if statsTitle then statsTitle:SetText(string.format("Enemy Statistics - %s (%d)", STATS_LABELS[statsMode] or "Statistics", #list)) end
+  local maxRows = math.min(#list, 400)
   for i = 1, maxRows do
     local item = list[i]
     local r = statsRows[i]
     if not r then
-      r = CreateFrame("Button", nil, statsFrame, "BackdropTemplate")
+      r = CreateFrame("Button", nil, statsChild, "BackdropTemplate")
       r:SetHeight(20)
-      r:SetPoint("TOPLEFT", 10, -78 - (i - 1) * 21)
-      r:SetPoint("TOPRIGHT", -10, -78 - (i - 1) * 21)
+      r:SetPoint("TOPLEFT", 0, -(i - 1) * 21)
+      r:SetPoint("TOPRIGHT", 0, -(i - 1) * 21)
       r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
       r.skull = r:CreateTexture(nil, "OVERLAY")
       r.skull:SetSize(12, 12)
@@ -352,46 +665,91 @@ local function refreshStats()
         fs:SetJustifyH(align or "LEFT")
         return fs
       end
-      r.name = col(20, 125)
-      r.lvl = col(150, 32, "CENTER")
-      r.cls = col(186, 68)
-      r.wins = col(258, 38, "CENTER")
-      r.losses = col(300, 44, "CENTER")
-      r.zone = col(348, 128)
-      r.seen = col(480, 50, "RIGHT")
+      r.name = col(20, 120)
+      r.lvl = col(142, 30, "CENTER")
+      r.cls = col(174, 64)
+      r.wins = col(240, 34, "CENTER")
+      r.losses = col(276, 38, "CENTER")
+      r.seen = ns.Theme.Font(r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"), 10)
+      r.seen:SetPoint("RIGHT", -8, 0)
+      r.seen:SetWidth(54)
+      r.seen:SetJustifyH("RIGHT")
+      r.zone = ns.Theme.Font(r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"), 10)
+      r.zone:SetPoint("LEFT", 316, 0)
+      r.zone:SetPoint("RIGHT", r.seen, "LEFT", -8, 0)
+      r.zone:SetJustifyH("LEFT")
+      if r.zone.SetWordWrap then r.zone:SetWordWrap(false) end
       statsRows[i] = r
     end
-    local bg = item.bounty and { 0.22, 0.16, 0.05, 0.95 } or ((i % 2 == 1) and { 0.07, 0.08, 0.10, 0.9 } or { 0.09, 0.10, 0.13, 0.9 })
-    skin(r, bg, item.bounty and { 0.95, 0.72, 0.22, 1 } or { 0.20, 0.23, 0.30, 0.9 })
-    r.skull:SetShown(item.bounty == true)
-    r.itemName = item.name
-    r.name:SetText(item.name)
-    r.lvl:SetText(item.level > 0 and tostring(item.level) or "-")
-    r.cls:SetText(item.class)
-    r.wins:SetText(tostring(item.wins))
-    r.losses:SetText(tostring(item.losses))
-    r.zone:SetText(item.zone)
+    local isKos = item.kos == true or item.bounty == true
+    local isIgnored = item.ignored == true
+    local bg
+    if isKos then bg = { 0.22, 0.16, 0.05, 0.95 }
+    elseif isIgnored then bg = { 0.10, 0.10, 0.11, 0.92 }
+    else bg = (i % 2 == 1) and { 0.07, 0.08, 0.10, 0.9 } or { 0.09, 0.10, 0.13, 0.9 } end
+    local border = item.bounty and { 0.95, 0.72, 0.22, 1 } or isKos and { 0.80, 0.58, 0.18, 1 } or isIgnored and { 0.38, 0.38, 0.42, 0.9 } or { 0.20, 0.23, 0.30, 0.9 }
+    skin(r, bg, border)
+    r.skull:SetShown(isKos)
+    r.itemName, r.itemKey, r.itemClass = item.name, item.key, item.class
+    r.itemLevel, r.itemZone, r.itemKos, r.itemBounty, r.itemIgnored = item.level, item.zone, isKos, item.bounty == true, isIgnored
+    r.name:SetText(tostring(item.name or "?"))
+    r.name:SetTextColor(isIgnored and 0.62 or 1, isIgnored and 0.62 or 1, isIgnored and 0.62 or 1)
+    r.lvl:SetText((tonumber(item.level) or 0) > 0 and tostring(item.level) or "-")
+    r.cls:SetText(tostring(item.class or "-"))
+    r.wins:SetText(tostring(item.wins or 0))
+    r.losses:SetText(tostring(item.losses or 0))
+    r.zone:SetText(tostring(item.zone or "-"))
     r.seen:SetText(ago(item.lastSeen))
     r:SetScript("OnClick", function(self, button)
-      if button == "RightButton" and ns.MainWindow then
-        ns.MainWindow.Prefill(self.itemName)
+      local name = self.itemName
+      if not name then return end
+      if IsAltKeyDown() then
+        N.ToggleIgnore(name)
+      elseif button == "RightButton" and ns.MainWindow then
+        if not N.IsKOS or not N.IsKOS(name) then N.ToggleKOS(name) end
+        ns.MainWindow.Prefill(name)
         ns.MainWindow.ShowTab(4)
+      else
+        return
       end
+      refreshStats()
+      if frame and frame:IsShown() then N.Refresh() end
     end)
-
+    r:SetScript("OnEnter", function(self)
+      if not self.itemName then return end
+      GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+      GameTooltip:SetText(self.itemName, 1, 1, 1)
+      GameTooltip:AddLine(string.format("%s %s  %s", tostring(self.itemLevel or "-"), tostring(self.itemClass or "-"), tostring(self.itemZone or "")), 0.75, 0.75, 0.75)
+      if self.itemBounty then GameTooltip:AddLine("Active bounty", 0.95, 0.72, 0.22) end
+      if self.itemKos and not self.itemBounty then GameTooltip:AddLine("Kill on sight", 0.95, 0.72, 0.22) end
+      if self.itemIgnored then GameTooltip:AddLine("Ignored", 0.62, 0.62, 0.62) end
+      GameTooltip:AddLine("Right-click: post bounty", 0.7, 0.7, 0.7)
+      GameTooltip:AddLine("Alt+Right-click: " .. (self.itemIgnored and "unignore" or "ignore"), 0.7, 0.7, 0.7)
+      GameTooltip:Show()
+    end)
+    r:SetScript("OnLeave", function() GameTooltip:Hide() end)
     r:Show()
   end
   for i = maxRows + 1, #statsRows do statsRows[i]:Hide() end
+  if statsChild then statsChild:SetHeight(math.max(1, maxRows * 21)) end
 end
 
 local function ensureStatsFrame()
   if statsFrame then return statsFrame end
   statsFrame = CreateFrame("Frame", "KenshokinStatsFrame", UIParent, "BackdropTemplate")
   statsFrame:SetSize(560, 384)
+  ns.Theme.ScaleFrame(statsFrame, 560, 384)
   statsFrame:SetPoint("CENTER")
   statsFrame:SetFrameStrata("DIALOG")
   statsFrame:SetClampedToScreen(true)
   statsFrame:SetMovable(true)
+  statsFrame:SetResizable(true)
+  if statsFrame.SetResizeBounds then
+    statsFrame:SetResizeBounds(480, 195, 1100, 800)
+  elseif statsFrame.SetMinResize then
+    statsFrame:SetMinResize(480, 195)
+    statsFrame:SetMaxResize(1100, 800)
+  end
   statsFrame:EnableMouse(true)
   statsFrame:RegisterForDrag("LeftButton")
   statsFrame:SetScript("OnDragStart", statsFrame.StartMoving)
@@ -400,35 +758,45 @@ local function ensureStatsFrame()
   statsFrame:Hide()
   if type(UISpecialFrames) == "table" then table.insert(UISpecialFrames, "KenshokinStatsFrame") end
 
-  local title = ns.Theme.Font(statsFrame:CreateFontString(nil, "OVERLAY", "GameFontNormal"), 12)
-  title:SetPoint("TOPLEFT", 12, -10)
-  title:SetTextColor(0.95, 0.72, 0.22)
-  title:SetText("Enemy Statistics (Right-click to post bounty)")
+  statsTitle = ns.Theme.Font(statsFrame:CreateFontString(nil, "OVERLAY", "GameFontNormal"), 12)
+  statsTitle:SetPoint("TOPLEFT", 12, -10)
+  statsTitle:SetWidth(400)
+  statsTitle:SetJustifyH("LEFT")
+  statsTitle:SetTextColor(0.95, 0.72, 0.22)
+  statsTitle:SetText("Enemy Statistics")
 
-  local xBtn = CreateFrame("Button", nil, statsFrame, "BackdropTemplate")
-  xBtn:SetSize(20, 20)
-  xBtn:SetPoint("TOPRIGHT", -8, -8)
-  skin(xBtn, { 0.12, 0.14, 0.18, 1 }, { 0.30, 0.34, 0.42, 1 })
-  xBtn.t = ns.Theme.Font(xBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"), 10)
-  xBtn.t:SetPoint("CENTER")
-  xBtn.t:SetText("X")
-  xBtn:SetScript("OnClick", function() statsFrame:Hide() end)
+  local close = closeButton(statsFrame, "TOPRIGHT", -4, -4, "Close the statistics window.", 24)
+  close:SetScript("OnClick", function() statsFrame:Hide() end)
+
+  statsNextBtn = iconButton(statsFrame, "Interface\\Buttons\\UI-SpellbookIcon-NextPage-Up", "Next list",
+    "Show the next list: Statistics, Nearby, Last Hour, Ignore or KOS.", function() N.NextStatsList() end, -12, nil, 18)
+  statsNextBtn:ClearAllPoints()
+  statsNextBtn:SetPoint("TOPRIGHT", -12, -34)
+  statsPrevBtn = iconButton(statsFrame, "Interface\\Buttons\\UI-SpellbookIcon-PrevPage-Up", "Previous list",
+    "Show the previous list: Statistics, Nearby, Last Hour, Ignore or KOS.", function() N.PrevStatsList() end, -32, nil, 18)
+  statsPrevBtn:ClearAllPoints()
+  statsPrevBtn:SetPoint("TOPRIGHT", -32, -34)
 
   local clr = CreateFrame("Button", nil, statsFrame, "BackdropTemplate")
   clr:SetSize(50, 20)
-  clr:SetPoint("RIGHT", xBtn, "LEFT", -6, 0)
+  clr:SetPoint("TOPRIGHT", -56, -33)
   skin(clr, { 0.12, 0.14, 0.18, 1 }, { 0.30, 0.34, 0.42, 1 })
   clr.t = ns.Theme.Font(clr:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"), 10)
   clr.t:SetPoint("CENTER")
   clr.t:SetText("Clear")
-  clr:SetScript("OnClick", function()
-    if ns.DB and ns.DB.Get() then ns.DB.Get().enemySightings = {} end
-    refreshStats()
+  clr:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+    GameTooltip:SetText("Clear list", 0.95, 0.72, 0.22)
+    GameTooltip:AddLine("Removes the entries in the list currently shown.", 1, 1, 1, true)
+    GameTooltip:Show()
   end)
+  clr:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  clr:SetScript("OnClick", function() N.ClearList(STATS_KEYS[statsMode] or "stats"); refreshStats() end)
 
   local searchBox = CreateFrame("Frame", nil, statsFrame, "BackdropTemplate")
-  searchBox:SetSize(220, 22)
+  searchBox:SetHeight(22)
   searchBox:SetPoint("TOPLEFT", 12, -32)
+  searchBox:SetPoint("RIGHT", clr, "LEFT", -8, 0)
   skin(searchBox, { 0.03, 0.036, 0.05, 1 }, { 0.22, 0.25, 0.32, 0.9 })
   statsSearch = CreateFrame("EditBox", nil, searchBox)
   statsSearch:SetPoint("TOPLEFT", 6, -3)
@@ -440,32 +808,79 @@ local function ensureStatsFrame()
   statsSearch:SetScript("OnTextChanged", refreshStats)
 
   local cols = {
-    { key = "name", label = "Name", x = 30, w = 125 },
-    { key = "level", label = "Lvl", x = 160, w = 32 },
-    { key = "class", label = "Class", x = 196, w = 68 },
-    { key = "wins", label = "Win", x = 268, w = 38 },
-    { key = "losses", label = "Loss", x = 310, w = 44 },
-    { key = "zone", label = "Zone", x = 358, w = 128 },
-    { key = "lastSeen", label = "Seen", x = 490, w = 50 },
+    { key = "kos", label = "K", x = 16, w = 16 },
+    { key = "name", label = "Name", x = 32, w = 120 },
+    { key = "level", label = "Lvl", x = 154, w = 30 },
+    { key = "class", label = "Class", x = 186, w = 64 },
+    { key = "wins", label = "Win", x = 252, w = 34 },
+    { key = "losses", label = "Loss", x = 288, w = 38 },
+    { key = "zone", label = "Zone", x = 328, w = 104 },
+    { key = "lastSeen", label = "Seen", right = -40, w = 54 },
   }
   for _, c in ipairs(cols) do
     local hb = CreateFrame("Button", nil, statsFrame)
     hb:SetSize(c.w, 16)
-    hb:SetPoint("TOPLEFT", c.x, -58)
+    if c.right then
+      hb:SetPoint("TOPRIGHT", c.right, -58)
+    else
+      hb:SetPoint("TOPLEFT", c.x, -58)
+    end
     hb.t = ns.Theme.Font(hb:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"), 10)
-    hb.t:SetPoint("LEFT")
+    hb.t:SetPoint(c.right and "RIGHT" or "LEFT")
     hb.t:SetText(c.label)
     hb.t:SetTextColor(0.95, 0.72, 0.22)
+    hb:SetScript("OnEnter", function(self)
+      GameTooltip:SetOwner(self, "ANCHOR_TOP")
+      GameTooltip:SetText("Sort by " .. c.label, 0.95, 0.72, 0.22)
+      GameTooltip:Show()
+    end)
+    hb:SetScript("OnLeave", function() GameTooltip:Hide() end)
     hb:SetScript("OnClick", function()
       if statsSort == c.key then statsAsc = not statsAsc else statsSort, statsAsc = c.key, false end
+      scrollToTop(statsScroll)
       refreshStats()
     end)
   end
+
+  statsScroll = CreateFrame("ScrollFrame", "KenshokinStatsScroll", statsFrame, "UIPanelScrollFrameTemplate")
+  statsScroll:SetPoint("TOPLEFT", 12, -76)
+  statsScroll:SetPoint("BOTTOMRIGHT", -26, 16)
+  if statsScroll.SetClipsChildren then statsScroll:SetClipsChildren(true) end
+  statsScroll:EnableMouseWheel(true)
+  statsChild = CreateFrame("Frame", nil, statsScroll)
+  statsChild:SetSize(516, 1)
+  statsScroll:SetScrollChild(statsChild)
+  statsScroll:SetScript("OnSizeChanged", function(self, w)
+    if w and w > 0 then statsChild:SetWidth(w) end
+  end)
+  statsScroll:SetScript("OnMouseWheel", function(self, delta)
+    local bar = scrollBarFor(self)
+    if bar and bar.SetValue then
+      local maxScroll = math.max(0, (statsChild:GetHeight() or 0) - (self:GetHeight() or 0))
+      bar:SetValue(math.max(0, math.min(maxScroll, (bar:GetValue() or 0) - delta * 21)))
+    else
+      local cur = self:GetVerticalScroll() or 0
+      local maxScroll = math.max(0, (statsChild:GetHeight() or 0) - (self:GetHeight() or 0))
+      self:SetVerticalScroll(math.max(0, math.min(maxScroll, cur - delta * 21)))
+    end
+  end)
+  local grip = CreateFrame("Button", nil, statsFrame)
+  grip:SetSize(14, 14)
+  grip:SetPoint("BOTTOMRIGHT", -2, 2)
+  grip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+  grip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
+  grip:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
+  grip:SetScript("OnMouseDown", function(_, button)
+    if button == "LeftButton" then statsFrame:StartSizing("BOTTOMRIGHT") end
+  end)
+  grip:SetScript("OnMouseUp", function() statsFrame:StopMovingOrSizing() end)
   return statsFrame
 end
 
 function N.ToggleStats()
   local f = ensureStatsFrame()
+  local db = ns.DB and ns.DB.Get and ns.DB.Get()
+  statsMode = ((tonumber(db and db.settings and db.settings.statsList) or statsMode or 1) - 1) % #STATS_LABELS + 1
   if f:IsShown() then f:Hide() else f:Show(); refreshStats() end
 end
 
@@ -479,59 +894,146 @@ local function queueRefresh()
   end)
 end
 
-local function scanUnit(unit)
-  if not UnitExists or not UnitExists(unit) or not UnitIsPlayer or not UnitIsPlayer(unit) then return end
+local statsRefreshPending = false
+local function queueStatsRefresh()
+  if not (C_Timer and C_Timer.After) then refreshStats(); return end
+  if statsRefreshPending then return end
+  statsRefreshPending = true
+  C_Timer.After(0.25, function()
+    statsRefreshPending = false
+    refreshStats()
+  end)
+end
+
+local function dropLive(key)
+  local entry = live[key]
+  live[key] = nil
+  if entry and entry.name == lastTargetingName then
+    lastTargetingName = nil
+    if warnBanner then warnBanner:Hide() end
+  end
+end
+
+local function scanUnit(unit, source)
+  if not unit or not UnitExists or not UnitExists(unit) then return end
+  if UnitIsPlayer and not UnitIsPlayer(unit) then return end
   if UnitIsEnemy and not UnitIsEnemy("player", unit) then return end
   local name = ns.Util.FullUnitName(unit)
   local key = name and ns.Util.NameKey(name)
   if not key then return end
+  if N.IsIgnored(name) then
+    if live[key] then dropLive(key); queueRefresh() end
+    return
+  end
+  source = source or "target"
   local now = ns.Util.Now()
   local class
   if UnitClass then _, class = UnitClass(unit) end
-  local level = UnitLevel and UnitLevel(unit) or 0
+  local level = UnitLevel and tonumber(UnitLevel(unit)) or 0
   local zone = GetRealZoneText and GetRealZoneText() or ""
+  local px, py
+  if C_Map and C_Map.GetBestMapForUnit and C_Map.GetPlayerMapPosition then
+    local okMap, mapID = pcall(C_Map.GetBestMapForUnit, "player")
+    if okMap and mapID then
+      local okPos, pos = pcall(C_Map.GetPlayerMapPosition, mapID, "player")
+      if okPos and pos then
+        local vx, vy
+        if pos.GetXY then vx, vy = pos:GetXY() else vx, vy = pos.x, pos.y end
+        if type(vx) == "number" and type(vy) == "number" then
+          px, py = math.floor(vx * 100 + 0.5), math.floor(vy * 100 + 0.5)
+        end
+      end
+    end
+  end
   local isTargeting = UnitIsUnit and UnitIsUnit(unit .. "target", "player")
   local targetingMe = not ns.Util.IsSecret(isTargeting) and isTargeting == true
 
   local prev = live[key]
-  local entry = {
-    key = key, name = name, class = class, level = level, zone = zone,
-    lastSeen = now, targetingMe = targetingMe, unit = unit,
-    warnedAt = (targetingMe and prev and prev.warnedAt) or nil,
-  }
+  local entry = prev or { key = key, sources = {}, storedAt = 0, iconAt = 0 }
+  entry.name, entry.class, entry.zone = name, class, zone
+  entry.x, entry.y = px or entry.x, py or entry.y
+  entry.level = level > 0 and level or nil
+  entry.lastSeen, entry.targetingMe, entry.unit = now, targetingMe, unit
+  entry.distSq = unitDistanceSq(unit)
+  entry.sources = entry.sources or {}
+  entry.sources[source] = true
+  if source == "plate" then entry.plateUnit = unit end
   live[key] = entry
-  storeSighting(entry)
-  entry.raidIcon = markSkullIfBounty(unit, key)
 
-  local isBounty = ns.Bounties and ns.Bounties.ForTarget and ns.Bounties.ForTarget(key)
-  local playedSound = false
-  local s = ns.DB.Get() and ns.DB.Get().settings
-  local soundEnabled = not s or s.sound ~= false
-
-  if not prev and isBounty and soundEnabled and PlaySound then
-    pcall(PlaySound, SOUNDKIT and SOUNDKIT.RAID_WARNING or 8959)
-    playedSound = true
+  local isBounty = isBountyTarget(key) == true
+  entry.bounty = isBounty
+  if not prev or now - (entry.storedAt or 0) >= 30 then
+    storeSighting(entry)
+    entry.storedAt = now
+  end
+  if isBounty then
+    if not entry.raidIcon or now - (entry.iconAt or 0) >= 5 then
+      entry.raidIcon = markSkullIfBounty(unit, key)
+      entry.iconAt = now
+    end
+  else
+    entry.raidIcon = nil
   end
 
+  if not prev then queueRefresh() end
+  local playedSound = false
+  if isBounty and not (prev and prev.bounty) then
+    playRaidWarning()
+    playedSound = true
+  end
   if targetingMe then
-    if not prev or not prev.targetingMe then
+    if not (prev and prev.targetingMe) then
       entry.warnedAt = now
-      if not playedSound and soundEnabled and PlaySound then
-        pcall(PlaySound, SOUNDKIT and SOUNDKIT.RAID_WARNING or 8959)
-      end
+      if not playedSound then playRaidWarning() end
+      queueRefresh()
     end
-    if isBounty then
-      lastTargetingName = name
-      if warnBanner then
-        warnBanner:SetText("TARGETING YOU: " .. name)
-        warnBanner:Show()
-      end
+    lastTargetingName = name
+    if warnBanner then
+      warnBanner:SetText("TARGETING YOU: " .. name)
+      warnBanner:Show()
     end
   elseif lastTargetingName == name then
     lastTargetingName = nil
     if warnBanner then warnBanner:Hide() end
   end
-  queueRefresh()
+  if prev and (prev.targetingMe ~= targetingMe or prev.class ~= class or prev.level ~= entry.level or prev.bounty ~= isBounty) then
+    queueRefresh()
+  end
+  return key
+end
+
+local function scanPlates()
+  if not (C_NamePlate and C_NamePlate.GetNamePlates) then return end
+  local ok, plates = pcall(C_NamePlate.GetNamePlates)
+  if not ok or type(plates) ~= "table" then return end
+  local seen = {}
+  for _, plate in ipairs(plates) do
+    local unit = type(plate) == "table" and (plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit))
+    if unit then
+      local key = scanUnit(unit, "plate")
+      if key then seen[unit] = key end
+    end
+  end
+  local now = ns.Util.Now()
+  for key, entry in pairs(live) do
+    if entry.plateUnit then
+      -- A removed plate, or the same plate token reused by a different player, drops the stale row.
+      if seen[entry.plateUnit] ~= key then dropLive(key) elseif now - (entry.lastSeen or 0) > LIVE_TTL then dropLive(key) end
+    elseif now - (entry.lastSeen or 0) > LIVE_TTL then
+      dropLive(key)
+    end
+  end
+end
+
+local function onPlateRemoved(unit)
+  local changed = false
+  for key, entry in pairs(live) do
+    if entry.plateUnit == unit then
+      dropLive(key)
+      changed = true
+    end
+  end
+  if changed then queueRefresh() end
 end
 
 function N.IsEnabled()
@@ -553,40 +1055,19 @@ end
 
 function N.Refresh()
   if not frame or not frame:IsShown() then return end
-  local now = ns.Util.Now()
-  local list, targetingCount, bounties = {}, 0, {}
-  local db = ns.DB and ns.DB.Get and ns.DB.Get()
-  local sightings = db and db.enemySightings or {}
-  if ns.Bounties and ns.Bounties.List then
-    for _, report in ipairs(ns.Bounties.List()) do bounties[report.targetKey] = true end
+  syncKOS()
+  local modeKey = LIST_KEYS[listMode] or "nearby"
+  local list
+  if modeKey == "nearby" then
+    list = (nearbyItems())
+  else
+    list = itemsForMode(modeKey)
   end
-  for key, entry in pairs(live) do
-    if now - (entry.lastSeen or 0) <= LIVE_TTL then
-      local bounty = bounties[key] == true
-      if entry.targetingMe then targetingCount = targetingCount + 1 end
-      local rec = sightings[key]
-      list[#list + 1] = {
-        key = key, name = entry.name, class = entry.class, level = entry.level,
-        zone = entry.zone, lastSeen = entry.lastSeen, bounty = bounty,
-        targetingMe = entry.targetingMe,
-        wins = rec and tonumber(rec.wins) or 0,
-        losses = rec and tonumber(rec.losses) or 0,
-      }
-    else
-      live[key] = nil
-    end
+  if not recentTargeter() then
+    if warnBanner then warnBanner:Hide() end
+    lastTargetingName = nil
   end
-
-  table.sort(list, function(a, b)
-    local ab, bb = a.bounty == true, b.bounty == true
-    if ab ~= bb then return ab end
-    if a.targetingMe ~= b.targetingMe then return a.targetingMe end
-    if (a.lastSeen or 0) ~= (b.lastSeen or 0) then return (a.lastSeen or 0) > (b.lastSeen or 0) end
-    return a.name < b.name
-  end)
-
-  if targetingCount == 0 then warnBanner:Hide() end
-  titleText:SetText(string.format("Nearby (%d)", #list))
+  titleText:SetText(string.format("%s (%d)", LIST_LABELS[listMode] or "Nearby", #list))
 
   -- Secure rows: their macro can only be rewritten out of combat, so the list keeps the
   -- names it had when combat started (as Spy does) rather than show a row that targets
@@ -610,17 +1091,32 @@ function N.Refresh()
               local macro = targetMacro(self.targetName)
               if self:GetAttribute("macrotext") ~= macro then self:SetAttribute("macrotext", macro) end
             end
-          elseif mouse == "RightButton" and down and self.targetName and ns.MainWindow then
-            ns.MainWindow.Prefill(self.targetName)
-            ns.MainWindow.ShowTab(4)
+          elseif mouse == "RightButton" and down and self.targetName then
+            if IsAltKeyDown() then
+              N.ToggleIgnore(self.targetName)
+              queueRefresh()
+            else
+              N.AddKOS(self.targetName)
+              if ns.MainWindow then
+                ns.MainWindow.Prefill(self.targetName)
+                ns.MainWindow.ShowTab(4)
+              end
+              queueRefresh()
+            end
           end
         end)
         r:SetScript("OnEnter", function(self)
           if not self.targetName then return end
           GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
           GameTooltip:SetText(self.targetName, 1, 1, 1)
+          GameTooltip:AddLine(string.format("%s %s  %s", tostring(self.itemLevel or "-"), tostring(self.itemClass or "-"), tostring(self.itemZone or "")), 0.75, 0.75, 0.75)
+          if self.itemDistance then GameTooltip:AddLine(string.format("Distance: %d yd", self.itemDistance), 0.75, 0.75, 0.75) end
+          if self.itemBounty then GameTooltip:AddLine("Active bounty", 0.95, 0.72, 0.22) end
+          if self.itemKos and not self.itemBounty then GameTooltip:AddLine("Kill on sight", 0.95, 0.72, 0.22) end
+          if self.itemIgnored then GameTooltip:AddLine("Ignored", 0.62, 0.62, 0.62) end
           GameTooltip:AddLine("Left-click: target", 0.7, 0.7, 0.7)
-          GameTooltip:AddLine("Right-click: post bounty", 0.7, 0.7, 0.7)
+          GameTooltip:AddLine("Right-click: post bounty & add KOS", 0.7, 0.7, 0.7)
+          GameTooltip:AddLine("Alt+Right-click: " .. (self.itemIgnored and "unignore" or "ignore"), 0.7, 0.7, 0.7)
           GameTooltip:Show()
         end)
         r:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -635,24 +1131,38 @@ function N.Refresh()
         rows[i] = r
       end
       local cc = getClassColor(item.class)
+      local isBounty = item.bounty == true
+      local isKos = isBounty or item.kos == true
+      local isIgnored = item.ignored == true
       local bg
       if item.targetingMe then
         bg = { 0.36, 0.08, 0.08, 0.95 }
+      elseif isBounty or isKos then
+        bg = { 0.22, 0.16, 0.05, 0.95 }
+      elseif isIgnored then
+        bg = { 0.10, 0.10, 0.11, 0.92 }
       elseif cc then
         bg = { (cc.r or 0.5) * 0.45, (cc.g or 0.5) * 0.45, (cc.b or 0.5) * 0.45, 0.92 }
-      elseif item.bounty then
-        bg = { 0.22, 0.16, 0.05, 0.95 }
       else
         bg = { 0.08, 0.09, 0.12, 0.90 }
       end
-      local br = item.targetingMe and { 0.92, 0.22, 0.22, 1 } or item.bounty and { 0.95, 0.72, 0.22, 1 } or (cc and { (cc.r or 0.5) * 0.7, (cc.g or 0.5) * 0.7, (cc.b or 0.5) * 0.7, 0.9 } or { 0.20, 0.23, 0.30, 0.90 })
+      local br = item.targetingMe and { 0.92, 0.22, 0.22, 1 } or (isBounty and { 0.95, 0.72, 0.22, 1 }) or (isKos and { 0.80, 0.58, 0.18, 1 }) or (isIgnored and { 0.38, 0.38, 0.42, 0.9 }) or (cc and { (cc.r or 0.5) * 0.7, (cc.g or 0.5) * 0.7, (cc.b or 0.5) * 0.7, 0.9 }) or { 0.20, 0.23, 0.30, 0.90 }
       skin(r, bg, br)
-      r.skull:SetShown(item.bounty == true)
-      r.text:SetPoint("LEFT", item.bounty and 16 or 4, 0)
+      r.skull:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcon_" .. tostring(item.raidIcon or 8))
+      r.skull:SetShown(isKos)
+      r.text:SetPoint("LEFT", isKos and 16 or 4, 0)
       local hex, lvlText = levelDifficultyHex(item.level)
-      local nameHex = (item.targetingMe and cc) and string.format("ff%02x%02x%02x", math.floor((cc.r or 1) * 255 + 0.5), math.floor((cc.g or 1) * 255 + 0.5), math.floor((cc.b or 1) * 255 + 0.5)) or "ffffffff"
+      local nameHex = "ffffffff"
+      if isIgnored then
+        nameHex = "ff9e9e9e"
+      elseif item.targetingMe and cc then
+        nameHex = string.format("ff%02x%02x%02x", math.floor((cc.r or 1) * 255 + 0.5), math.floor((cc.g or 1) * 255 + 0.5), math.floor((cc.b or 1) * 255 + 0.5))
+      end
       r.text:SetText(string.format("|c%s(%s)|r |c%s%s|r", hex, lvlText, nameHex, item.name))
-      r.targetName = item.name
+      r.targetName, r.itemName = item.name, item.name
+      r.itemClass, r.itemLevel, r.itemZone = item.class, item.level, item.zone
+      r.itemKos, r.itemBounty, r.itemIgnored = isKos, isBounty, isIgnored
+      r.itemDistance = item.distSq and math.floor(math.sqrt(item.distSq) + 0.5) or nil
       local macro = targetMacro(item.name)
       if r:GetAttribute("macrotext") ~= macro then r:SetAttribute("macrotext", macro) end
       r:Show()
@@ -674,19 +1184,55 @@ function N.Refresh()
       frame:SetHeight(math.max(22, contentH))
     end
   end
+  queueStatsRefresh()
+end
+
+function N.SetListMode(mode)
+  mode = tonumber(mode) or 1
+  listMode = ((mode - 1) % #LIST_LABELS) + 1
+  local db = ns.DB and ns.DB.Get and ns.DB.Get()
+  if db and db.settings then db.settings.nearbyList = listMode end
+  scrollToTop(listScroll)
+  N.Refresh()
+end
+
+function N.NextList() N.SetListMode(listMode + 1) end
+function N.PrevList() N.SetListMode(listMode - 1) end
+
+function N.SetStatsMode(mode)
+  mode = tonumber(mode) or 1
+  statsMode = ((mode - 1) % #STATS_LABELS) + 1
+  local db = ns.DB and ns.DB.Get and ns.DB.Get()
+  if db and db.settings then db.settings.statsList = statsMode end
+  scrollToTop(statsScroll)
   refreshStats()
 end
 
-local function makeHeaderBtn(label, xOffset, fn)
-  local b = CreateFrame("Button", nil, frame, "BackdropTemplate")
-  b:SetSize(16, 14)
-  b:SetPoint("TOPRIGHT", xOffset, -4)
-  skin(b, { 0.10, 0.12, 0.16, 0.95 }, { 0.30, 0.34, 0.42, 1 })
-  b.t = ns.Theme.Font(b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall"), 10)
-  b.t:SetPoint("CENTER")
-  b.t:SetText(label)
-  b:SetScript("OnClick", fn)
-  return b
+function N.NextStatsList() N.SetStatsMode(statsMode + 1) end
+function N.PrevStatsList() N.SetStatsMode(statsMode - 1) end
+
+function N.ClearList(modeKey)
+  local db = ns.DB and ns.DB.Get and ns.DB.Get()
+  if not db then return end
+  local key = modeKey or LIST_KEYS[listMode] or "nearby"
+  if key == "stats" then
+    db.enemySightings = {}
+  elseif key == "nearby" then
+    live = {}
+  elseif key == "hour" then
+    local now = ns.Util.Now()
+    for k, rec in pairs(type(db.enemySightings) == "table" and db.enemySightings or {}) do
+      if now - (tonumber(rec and rec.lastSeen) or 0) <= 3600 then db.enemySightings[k] = nil end
+    end
+  elseif key == "ignore" then
+    db.ignored = {}
+  elseif key == "kos" then
+    for k in pairs(type(db.kos) == "table" and db.kos or {}) do
+      if not isBountyTarget(k) then db.kos[k] = nil end
+    end
+  end
+  N.Refresh()
+  refreshStats()
 end
 
 local function savePos(saveHeight)
@@ -734,6 +1280,7 @@ function N.Init()
   frame = CreateFrame("Frame", "KenshokinNearbyFrame", UIParent, "BackdropTemplate")
   frame:SetSize(188, 22)
   restorePos()
+  ns.Theme.ScaleFrame(frame, 188, 240)
   frame:SetFrameStrata("MEDIUM")
   frame:SetClampedToScreen(true)
   frame:SetMovable(true)
@@ -755,20 +1302,29 @@ function N.Init()
   end)
   skin(frame, { 0.045, 0.052, 0.070, 0.92 }, { 0.62, 0.46, 0.16, 0.90 })
 
+  local initDB = ns.DB and ns.DB.Get and ns.DB.Get()
+  listMode = ((tonumber(initDB and initDB.settings and initDB.settings.nearbyList) or 1) - 1) % #LIST_LABELS + 1
   titleText = ns.Theme.Font(frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"), 10)
   titleText:SetPoint("TOPLEFT", 6, -5)
+  titleText:SetJustifyH("LEFT")
+  if titleText.SetWordWrap then titleText:SetWordWrap(false) end
   titleText:SetTextColor(0.95, 0.72, 0.22)
-  titleText:SetText("Nearby (0)")
+  titleText:SetText(LIST_LABELS[listMode] .. " (0)")
 
-  closeBtn = makeHeaderBtn("X", -16, function()
+  closeBtn = closeButton(frame, "TOPRIGHT", -14, -1, "Close the Nearby window.", 20)
+  closeBtn:SetScript("OnClick", function()
     N.SetEnabled(false)
     if ns.MainWindow and ns.MainWindow.Refresh then ns.MainWindow.Refresh() end
   end)
-  clearBtn = makeHeaderBtn("C", -34, function()
-    live = {}
-    N.Refresh()
-  end)
-  listBtn = makeHeaderBtn("L", -52, N.ToggleStats)
+  statsBtn = iconButton(frame, "Interface\\Icons\\INV_Misc_Note_01", "Enemy statistics",
+    "Open the enemy statistics and list history.", N.ToggleStats, -36)
+  clearBtn = iconButton(frame, "Interface\\Buttons\\UI-GroupLoot-Pass-Up", "Clear list",
+    "Clear the list currently shown.", function() N.ClearList() end, -54)
+  nextBtn = iconButton(frame, "Interface\\Buttons\\UI-SpellbookIcon-NextPage-Up", "Next list",
+    "Cycle to the next list: Nearby, Last Hour, Ignore or KOS.", function() N.NextList() end, -72, nil, 18)
+  prevBtn = iconButton(frame, "Interface\\Buttons\\UI-SpellbookIcon-PrevPage-Up", "Previous list",
+    "Cycle to the previous list: Nearby, Last Hour, Ignore or KOS.", function() N.PrevList() end, -90, nil, 18)
+  titleText:SetPoint("RIGHT", prevBtn, "LEFT", -4, 0)
 
   warnBanner = ns.Theme.Font(frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"), 10)
   warnBanner:SetPoint("BOTTOMLEFT", 6, 3)
@@ -796,6 +1352,7 @@ function N.Init()
 
   arrowFrame = CreateFrame("Frame", "KenshokinTargetArrowFrame", UIParent, "BackdropTemplate")
   arrowFrame:SetSize(180, 82)
+  ns.Theme.ScaleFrame(arrowFrame, 180, 82)
   arrowFrame:SetFrameStrata("HIGH")
   arrowFrame:SetClampedToScreen(true)
   arrowFrame:SetMovable(true)
@@ -873,13 +1430,15 @@ function N.Init()
   end
 
   local watcher = CreateFrame("Frame")
-  for _, ev in ipairs({ "NAME_PLATE_UNIT_ADDED", "PLAYER_TARGET_CHANGED", "UPDATE_MOUSEOVER_UNIT", "UNIT_TARGET", "PLAYER_DEAD", "PLAYER_REGEN_ENABLED" }) do
+  for _, ev in ipairs({ "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "PLAYER_TARGET_CHANGED", "UPDATE_MOUSEOVER_UNIT", "UNIT_TARGET", "PLAYER_DEAD", "PLAYER_REGEN_ENABLED" }) do
     watcher:RegisterEvent(ev)
   end
   pcall(watcher.RegisterEvent, watcher, "PARTY_KILL")
   watcher:SetScript("OnEvent", function(_, event, a, b)
-    if event == "PLAYER_TARGET_CHANGED" then scanUnit("target")
-    elseif event == "UPDATE_MOUSEOVER_UNIT" then scanUnit("mouseover")
+    if event == "NAME_PLATE_UNIT_ADDED" then scanUnit(a, "plate")
+    elseif event == "NAME_PLATE_UNIT_REMOVED" then onPlateRemoved(a)
+    elseif event == "PLAYER_TARGET_CHANGED" then scanUnit("target", "target")
+    elseif event == "UPDATE_MOUSEOVER_UNIT" then scanUnit("mouseover", "mouseover")
     elseif event == "PARTY_KILL" then
       if ns.Util.IsSecret(a) or ns.Util.IsSecret(b) then return end
       local me = UnitGUID and UnitGUID("player")
@@ -909,10 +1468,18 @@ function N.Init()
         if on then frame:Show() else frame:Hide() end
       end
       N.Refresh()
-    elseif a then scanUnit(a) end
+    elseif a then
+      local source = tostring(a):find("^nameplate") and "plate" or "target"
+      scanUnit(a, source)
+    end
   end)
   watcher:SetScript("OnUpdate", function(self, elapsed)
     elapsed = elapsed or 0
+    self.plateT = (self.plateT or 0) + elapsed
+    if self.plateT >= PLATE_SCAN_INTERVAL then
+      self.plateT = 0
+      scanPlates()
+    end
     self.dirT = (self.dirT or 0) + elapsed
     if self.dirT >= 0.03 then
       self.dirT = 0
@@ -921,10 +1488,16 @@ function N.Init()
     self.t = (self.t or 0) + elapsed
     if self.t >= 5 then
       self.t = 0
-      N.Refresh()
+      if listMode == 1 and next(live) ~= nil then N.Refresh() end
     end
   end)
 
   N.SetEnabled(N.IsEnabled())
   return true
 end
+
+ns.Events.On("BOUNTY_CHANGED", function()
+  bountyTargets = nil
+  if frame then queueRefresh() end
+  queueStatsRefresh()
+end)

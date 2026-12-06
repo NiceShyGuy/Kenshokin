@@ -4,6 +4,7 @@ ns.Popup = { recent = {}, queue = {} }
 local P = ns.Popup
 local frame = CreateFrame("Frame", "KenshokinBountyPopup", UIParent, "BackdropTemplate")
 frame:SetSize(420, 180)
+ns.Theme.ScaleFrame(frame, 420, 180)
 frame:SetPoint("TOP", UIParent, "TOP", 0, -80)
 frame:SetFrameStrata("DIALOG")
 frame:Hide()
@@ -26,6 +27,8 @@ local function button(text, x, onClick)
   widget:SetSize(120, 22)
   widget:SetPoint("BOTTOMLEFT", x, 12)
   widget:SetText(text)
+  local fontString = widget.GetFontString and widget:GetFontString()
+  if fontString then ns.Theme.Font(fontString, 12) end
   widget:SetScript("OnClick", onClick)
   return widget
 end

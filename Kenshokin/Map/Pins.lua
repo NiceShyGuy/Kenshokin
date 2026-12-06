@@ -389,7 +389,7 @@ function P.Sync(parent, provider, points)
       marker._x = x
       marker._y = y
       marker._placed = true
-      marker:SetParent(parent)
+      if marker:GetParent() ~= parent then marker:SetParent(parent) end
       local baseLvl = parent.GetFrameLevel and parent:GetFrameLevel() or 1
       styleMarker(marker, cell, baseLvl, true)
     end

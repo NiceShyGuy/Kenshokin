@@ -7,6 +7,7 @@ local BOOLS = {
   groupSync = true, sound = true, flash = true, heatMap = true, bankaiChannel = true,
   bankaiLanes = true, shareSightings = true, privacyCoords = true, nearby = true, proofShots = true, disableWantedNearby = true, disableBankaiEnemyList = true,
   targetArrow = true,
+  nameplateMaxDistance = true,
 }
 S.SOUNDS = {
   { id = 8959, name = "Raid Warning" },
@@ -54,6 +55,8 @@ function S.Set(key, value)
   end
   if key == "disableWantedNearby" then
     if ns.WantedAdapter and ns.WantedAdapter.SyncNearbyWindow then ns.WantedAdapter.SyncNearbyWindow() end
+  elseif key == "nameplateMaxDistance" then
+    if SetCVar then pcall(SetCVar, "nameplateMaxDistance", value and 41 or 20) end
   elseif key == "disableBankaiEnemyList" then
     local scout = _G.BankaiHub and _G.BankaiHub.Scout
     if scout and type(scout.Set) == "function" then pcall(scout.Set, value ~= true) end

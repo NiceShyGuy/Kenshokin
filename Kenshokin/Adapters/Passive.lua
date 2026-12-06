@@ -82,9 +82,14 @@ function P.OnMessage(prefix, message, distribution, sender)
   elseif distribution ~= "GUILD" and distribution ~= "CHANNEL" and distribution ~= "WHISPER" then
     return
   end
+  if prefix == "WNTD" and ns.Adapter and ns.Adapter.State and ns.Adapter.State("WantedDeadOrDead", "WantedDeadOrDead") == "loaded" then
+    return
+  end
   local db = ns.DB.Get()
   if db then
-    db.stats.lastPassive = { prefix = prefix, sender = sender, at = ns.Util.Now() }
+    local lp = db.stats.lastPassive
+    if type(lp) ~= "table" then lp = {}; db.stats.lastPassive = lp end
+    lp.prefix, lp.sender, lp.at = prefix, sender, ns.Util.Now()
   end
   if distribution == "GUILD" then confirmGuild(prefix) end
   if ns.Adapter and ns.Adapter.Touch then ns.Adapter.Touch(P.prefixes[prefix]) end
@@ -96,5 +101,5 @@ function P.OnMessage(prefix, message, distribution, sender)
 end
 
 ns.Events.On("CHAT_MSG_ADDON", P.OnMessage)
-ns.Events.On("GUILD_ROSTER_UPDATE", function() refreshGuildMembers(); P.guildRosterReady = true end)
-ns.Events.On("PLAYER_GUILD_UPDATE", function() refreshGuildMembers(); P.guildRosterReady = true end)
+ns.Events.On("GUILD_ROSTER_UPDATE", function() P.guildRosterReady = false end)
+ns.Events.On("PLAYER_GUILD_UPDATE", function() P.guildRosterReady = false end)

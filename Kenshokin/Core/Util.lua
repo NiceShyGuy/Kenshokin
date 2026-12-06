@@ -176,3 +176,23 @@ function U.Print(msg)
     _G.print(text)
   end
 end
+
+local zoneMapCache
+function U.ZoneNameToMapID(zoneName)
+  if type(zoneName) ~= "string" or zoneName == "" then return nil end
+  if not zoneMapCache then
+    zoneMapCache = {}
+    if _G.C_Map and type(_G.C_Map.GetMapChildrenInfo) == "function" then
+      local ok, list = pcall(_G.C_Map.GetMapChildrenInfo, 947, nil, true)
+      if ok and type(list) == "table" then
+        for _, info in ipairs(list) do
+          if type(info) == "table" and type(info.name) == "string" and info.name ~= "" and tonumber(info.mapID) then
+            local k = info.name:lower()
+            if not zoneMapCache[k] then zoneMapCache[k] = tonumber(info.mapID) end
+          end
+        end
+      end
+    end
+  end
+  return zoneMapCache[zoneName:lower()]
+end

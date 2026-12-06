@@ -111,6 +111,10 @@ local function importRecord(record, verified)
   local data = record.data or record
   if type(data) ~= "table" or data.sig then data = record.data or data end
   local target = ns.Util.SafeName(data.targetName)
+  if not target and type(data.target) == "string" then
+    local d = describePlayer(data.target)
+    target = d and ns.Util.SafeName(d.name) or nil
+  end
   if not target then return false end
   local copper
   if data.amount ~= nil then
@@ -121,7 +125,7 @@ local function importRecord(record, verified)
   end
   if copper < 0 or copper > 2147483647 or copper ~= math.floor(copper) then return false end
   local timestamp = tonumber(record.t or data.t) or ns.Util.Now()
-  local ref = tostring(data.id or data.target or (target .. ":" .. timestamp))
+  local ref = tostring(record.id or data.id or ((data.target or target) .. ":" .. timestamp))
   local originPoster = record.origin or (type(record.id) == "string" and record.id:match("^([^:]+):")) or data.owner or data.poster
   local imported = ns.Bounties.Import({
     target = target, poster = ns.Util.SafeName(originPoster) or "WantedDeadOrDead",
@@ -270,17 +274,30 @@ function A.Init()
     if ok and type(iterator) == "function" then
       for record in iterator do
         local data = type(record) == "table" and (record.data or record) or nil
+        local kdb = ns.DB and ns.DB.Get and ns.DB.Get()
+        local known = false
         if type(data) == "table" then
-          local target = ns.Util.SafeName(data.targetName)
+          local target = ns.Util.SafeName(data.targetName) or data.targetName or data.target
           local ts = tonumber(record.t or data.t) or 0
-          local ref = target and tostring(data.id or data.target or (target .. ":" .. ts)) or nil
-          if ref then openRefs[ref] = true end
+          local ref = target and tostring(record.id or data.id or ((data.target or target) .. ":" .. ts)):gsub("[%c:;~,|]", ""):sub(1, 80) or nil
+          if ref then
+            openRefs[ref] = true
+            local existing = kdb and kdb.reports and kdb.reports["wanted:" .. ref]
+            if existing then
+              known = true
+              if existing.state == "void" then
+                existing.state = "open"
+                if ns.Beri then ns.Beri.Credit(existing) end
+                if ns.Events then ns.Events.Emit("BOUNTY_CHANGED", existing) end
+              end
+            end
+          end
         end
-        A.OnRecord(record, true)
+        if not known then A.OnRecord(record, true) end
       end
     end
     local db = ns.DB and ns.DB.Get and ns.DB.Get()
-    if db and type(db.reports) == "table" and ns.Bounties and ns.Bounties.NoteSource then
+    if next(openRefs) ~= nil and db and type(db.reports) == "table" and ns.Bounties and ns.Bounties.NoteSource then
       local toClose = {}
       for _, report in pairs(db.reports) do
         if type(report) == "table" and report.origin == "wanted" and report.state == "open"
@@ -311,32 +328,35 @@ function A.Init()
     pcall(wanted.Store.OnRecord, wanted.Store, "withdraw", onClose)
     pcall(wanted.Store.OnRecord, wanted.Store, "payment", onClose)
   end
-  if wanted.db and type(wanted.db.players) == "table" then
-    for guid, player in pairs(wanted.db.players) do
-      if type(player) == "table" and player.name then
-        A.ImportPlayer(player.name, guid, player)
+  if not A.bulkImported then
+    A.bulkImported = true
+    if wanted.db and type(wanted.db.players) == "table" then
+      for guid, player in pairs(wanted.db.players) do
+        if type(player) == "table" and player.name then
+          A.ImportPlayer(player.name, guid, player)
+        end
       end
     end
-  end
-  if wanted.Store and type(wanted.Store.SightingIterator) == "function" then
-    local ok, iterator = pcall(wanted.Store.SightingIterator, wanted.Store)
-    if ok and type(iterator) == "function" then
-      for sighting in iterator do A.OnSighting(sighting) end
+    if wanted.Store and type(wanted.Store.SightingIterator) == "function" then
+      local ok, iterator = pcall(wanted.Store.SightingIterator, wanted.Store)
+      if ok and type(iterator) == "function" then
+        for sighting in iterator do A.OnSighting(sighting) end
+      end
     end
-  end
-  if wanted.Hotspots and type(wanted.Hotspots.EnemiesInFights) == "function" then
-    local ok, fights = pcall(wanted.Hotspots.EnemiesInFights, wanted.Hotspots, ns.Util.Now(), 1800)
-    if ok and type(fights) == "table" then
-      for _, fight in ipairs(fights) do
-        if type(fight) == "table" and fight.guid then
-          A.OnSighting({
-            guid = fight.guid,
-            mapId = fight.mapId,
-            x = fight.x,
-            y = fight.y,
-            t = fight.t,
-            by = "WantedDeadOrDead",
-          })
+    if wanted.Hotspots and type(wanted.Hotspots.EnemiesInFights) == "function" then
+      local ok, fights = pcall(wanted.Hotspots.EnemiesInFights, wanted.Hotspots, ns.Util.Now(), 1800)
+      if ok and type(fights) == "table" then
+        for _, fight in ipairs(fights) do
+          if type(fight) == "table" and fight.guid then
+            A.OnSighting({
+              guid = fight.guid,
+              mapId = fight.mapId,
+              x = fight.x,
+              y = fight.y,
+              t = fight.t,
+              by = "WantedDeadOrDead",
+            })
+          end
         end
       end
     end

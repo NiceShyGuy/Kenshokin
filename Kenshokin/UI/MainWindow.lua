@@ -38,17 +38,40 @@ frame:SetFrameStrata("FULLSCREEN_DIALOG")
 frame:SetToplevel(true)
 frame:SetClampedToScreen(true)
 frame:SetMovable(true)
+frame:SetResizable(true)
+if frame.SetResizeBounds then
+  frame:SetResizeBounds(920, 560, 1400, 1000)
+elseif frame.SetMinResize then
+  frame:SetMinResize(920, 560)
+  frame:SetMaxResize(1400, 1000)
+end
 frame:EnableMouse(true)
 frame:RegisterForDrag("LeftButton")
 frame:SetScript("OnDragStart", frame.StartMoving)
 frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
 skin(frame, C.bg, C.goldDim)
+ns.Theme.ScaleFrame(frame, 920, 660)
 frame:Hide()
 M.frame = frame
 
 if type(UISpecialFrames) == "table" then
   table.insert(UISpecialFrames, "KenshokinMainWindow")
 end
+
+local resizeBtn = CreateFrame("Button", nil, frame)
+resizeBtn:SetSize(14, 14)
+resizeBtn:SetPoint("BOTTOMRIGHT", -2, 2)
+resizeBtn:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+resizeBtn:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
+resizeBtn:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
+resizeBtn:SetScript("OnMouseDown", function(_, button)
+  if button == "LeftButton" and not (InCombatLockdown and InCombatLockdown()) then
+    frame:StartSizing("BOTTOMRIGHT")
+  end
+end)
+resizeBtn:SetScript("OnMouseUp", function()
+  frame:StopMovingOrSizing()
+end)
 
 -- Header
 local header = CreateFrame("Frame", nil, frame, "BackdropTemplate")
@@ -220,6 +243,9 @@ local function paintRows(content, rows, onClick)
       r.left:SetPoint("RIGHT", r.right, "LEFT", -12, 0)
       r.left:SetJustifyH("LEFT")
       r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+      r:SetScript("OnClick", function(self, btn)
+        if self._onClick then self._onClick(self._item, btn, self._idx) end
+      end)
       content.rows[i] = r
     end
     local selBg, selBorder, markColor = C.rowSel, C.gold, C.gold
@@ -229,14 +255,20 @@ local function paintRows(content, rows, onClick)
       selBorder = { cc.r or 1, cc.g or 0.8, cc.b or 0.3, 0.95 }
       markColor = selBorder
     end
-    local bg = item.selected and selBg or ((i % 2 == 1) and C.rowA or C.rowB)
-    skin(r, bg, item.selected and selBorder or C.border)
-    r.mark:SetColorTexture(markColor[1], markColor[2], markColor[3], 1)
-    r.mark:SetShown(item.selected == true)
+    local selKey = (item.selected and ("1:" .. tostring(item.class or ""))) or ("0:" .. tostring(i % 2))
+    if r._selKey ~= selKey then
+      r._selKey = selKey
+      local bg = item.selected and selBg or ((i % 2 == 1) and C.rowA or C.rowB)
+      skin(r, bg, item.selected and selBorder or C.border)
+      r.mark:SetColorTexture(markColor[1], markColor[2], markColor[3], 1)
+      r.mark:SetShown(item.selected == true)
+    end
+    r._item = item
+    r._idx = i
+    r._onClick = onClick
     r.left:SetText(item.left or "")
     r.right:SetText(item.right or "")
     r.right:SetTextColor(C.gold[1], C.gold[2], C.gold[3])
-    r:SetScript("OnClick", function(_, btn) if onClick then onClick(item, btn) end end)
     r:Show()
   end
   for i = #rows + 1, #content.rows do content.rows[i]:Hide() end
@@ -333,14 +365,21 @@ closeClaimBtn:SetPoint("LEFT", claimBtn, "RIGHT", 8, 0)
 local function lastSightingLocation(key)
   local target = key and ns.Targets and ns.Targets.Get and ns.Targets.Get(key)
   if not target then return nil end
-  if type(target.lastSighting) == "table" and tonumber(target.lastSighting.mapID) then
-    return tonumber(target.lastSighting.mapID), tonumber(target.lastSighting.x), tonumber(target.lastSighting.y)
+  local zoneLookup = ns.Util and ns.Util.ZoneNameToMapID
+  if type(target.lastSighting) == "table" then
+    local mid = tonumber(target.lastSighting.mapID) or (zoneLookup and zoneLookup(target.lastSighting.zoneName or target.lastSighting.zone))
+    if mid then
+      return mid, tonumber(target.lastSighting.x), tonumber(target.lastSighting.y)
+    end
   end
   local list = target.sightings or {}
   for i = #list, 1, -1 do
     local s = list[i]
-    if type(s) == "table" and tonumber(s.mapID) then
-      return tonumber(s.mapID), tonumber(s.x), tonumber(s.y)
+    if type(s) == "table" then
+      local mid = tonumber(s.mapID) or (zoneLookup and zoneLookup(s.zoneName or s.zone))
+      if mid then
+        return mid, tonumber(s.x), tonumber(s.y)
+      end
     end
   end
   return nil
@@ -383,6 +422,7 @@ discordBtn:SetPoint("LEFT", closeClaimBtn, "RIGHT", 8, 0)
 local mapBtn = makeBtn(detailCard, "Map", 90, 26, function()
   if not selectedReport then return end
   if ns.Pins then ns.Pins.selectedTargetKey = selectedReport.targetKey end
+  if ns.Heat and ns.Heat.Invalidate then ns.Heat.Invalidate() end
   local mapID, x, y = lastSightingLocation(selectedReport.targetKey)
   if mapID then openMapTo(mapID, x, y) end
 end)
@@ -570,6 +610,7 @@ attachTip(nearbyCB, "Nearby enemy frame", "Show the floating nearby enemy player
 
 addToggle("Hide Wanted nearby window", "disableWantedNearby", 420, -110, "Keep the WantedDeadOrDead nearby window hidden so it does not overlap Kenshokin's Nearby frame.")
 addToggle("Show tracking arrow", "targetArrow", 640, -14, "Show a directional arrow pointing toward your current target or an enemy targeting you. This beta feature is off by default.")
+addToggle("Max nameplate distance (41y)", "nameplateMaxDistance", 640, -46, "Runs /console nameplateMaxDistance 41 so enemy nameplates are detected at maximum range.")
 -- Bankai Hub enemy-list toggle is applied by the 3rd-party settings button.
 
 local dumpBtn = makeBtn(settingsCard, "Dump", 110, 28, function()
@@ -651,7 +692,6 @@ copyScroll:SetPoint("BOTTOMRIGHT", -28, 8)
 local copyBox = CreateFrame("EditBox", nil, copyScroll)
 copyBox:SetMultiLine(true)
 copyBox:SetAutoFocus(false)
-copyBox:SetFontObject(GameFontHighlight)
 ns.Theme.Font(copyBox, 12)
 copyBox:SetWidth(600)
 copyBox:SetHeight(300)
@@ -757,6 +797,16 @@ local function ageText(t)
   return math.floor(d / 86400) .. "d ago"
 end
 
+local function seenAgo(epoch)
+  epoch = tonumber(epoch)
+  if not epoch or epoch <= 0 then return nil end
+  local d = math.max(0, (ns.Util and ns.Util.Now and ns.Util.Now() or time()) - epoch)
+  if d < 60 then return d .. "s ago" end
+  if d < 3600 then return math.floor(d / 60) .. "m ago" end
+  if d < 86400 then return math.floor(d / 3600) .. "h ago" end
+  return math.floor(d / 86400) .. "d ago"
+end
+
 local function placeText(key)
   local target = ns.Targets and ns.Targets.Get and ns.Targets.Get(key)
   local s = target and target.lastSighting
@@ -767,9 +817,10 @@ local function placeText(key)
     if ok and type(info) == "table" and type(info.name) == "string" and info.name ~= "" then z = info.name end
   end
   if not z or z == "" then z = s.zoneName or s.zone or target.zone end
-  if not z or z == "" then return "" end
   local coords = (type(s.x) == "number" and type(s.y) == "number") and string.format(" (%.1f, %.1f)", s.x * 100, s.y * 100) or ""
-  return z .. coords
+  local ago = seenAgo(s.t)
+  if not z or z == "" then return ago or "" end
+  return z .. coords .. (ago and (" - " .. ago) or "")
 end
 
 local ORIGIN_LABELS = {
@@ -985,15 +1036,36 @@ local function selectBoardItem(item, idx)
   selectedEntry = item.entry
   if ns.Pins then ns.Pins.selectedTargetKey = selectedReport and selectedReport.targetKey or nil end
   if WorldMapFrame and WorldMapFrame:IsShown() then
-    if ns.MapOpen and ns.MapOpen.Stitched and ns.MapOpen.Stitched() and ns.MapOpen.Redraw then
-      ns.MapOpen.Redraw()
-    elseif ns.MapBlizzard and ns.MapBlizzard.Refresh then
+    if not (ns.MapOpen and ns.MapOpen.Stitched and ns.MapOpen.Stitched()) and ns.MapBlizzard and ns.MapBlizzard.Refresh then
       ns.MapBlizzard.last = nil
       ns.MapBlizzard.Refresh()
     end
   end
-  M.RefreshBounties()
   if idx then scrollBoardToIndex(idx) end
+  for i, rowItem in ipairs(boardRows) do
+    local isSel = (rowItem == item) or (selectedReport and rowItem.record and (rowItem.record.targetKey == selectedReport.targetKey or rowItem.record.id == selectedReport.id))
+    local wasSel = rowItem.selected == true
+    if isSel ~= wasSel then
+      rowItem.selected = isSel
+      local r = boardList.rows[i]
+      if r then
+        local selBg, selBorder, markColor = C.rowSel, C.gold, C.gold
+        if isSel and rowItem.class and _G.RAID_CLASS_COLORS and _G.RAID_CLASS_COLORS[rowItem.class] then
+          local cc = _G.RAID_CLASS_COLORS[rowItem.class]
+          selBg = { (cc.r or 1) * 0.18, (cc.g or 0.8) * 0.18, (cc.b or 0.3) * 0.18, 0.92 }
+          selBorder = { cc.r or 1, cc.g or 0.8, cc.b or 0.3, 0.95 }
+          markColor = selBorder
+        end
+        r._selKey = (isSel and ("1:" .. tostring(rowItem.class or ""))) or ("0:" .. tostring(i % 2))
+        local bg = isSel and selBg or ((i % 2 == 1) and C.rowA or C.rowB)
+        skin(r, bg, isSel and selBorder or C.border)
+        r.mark:SetColorTexture(markColor[1], markColor[2], markColor[3], 1)
+        r.mark:SetShown(isSel)
+      end
+    end
+  end
+  updateDetailText()
+  updateBoardButtons()
 end
 
 frame:EnableKeyboard(true)
@@ -1062,12 +1134,12 @@ function M.RefreshBounties()
     selectedEntry = nil
   end
   updateDetailText()
-  paintRows(boardList, rows, function(item, btn)
+  paintRows(boardList, rows, function(item, btn, idx)
     if btn == "RightButton" then
       showTrackMenu(item.record, item.class)
       return
     end
-    selectBoardItem(item)
+    selectBoardItem(item, idx)
   end)
   updateBoardButtons()
 end
@@ -1115,11 +1187,33 @@ function M.RefreshSettings()
   settingsStatus:SetText("Beri scores sync over KenshokinNet (hunters only, on confirmed combat-log kills). Purge clears local history; online peers can resend saved totals.")
 end
 
+local lastAdapterSync = 0
+local boardDirty = true
 function M.Refresh()
-  M.RefreshSettings()
-  M.RefreshBounties()
-  M.RefreshLeaderboard()
-  M.RefreshBlacklist()
+  if activeTab == 1 then
+    local now = ns.Util and ns.Util.Now and ns.Util.Now() or 0
+    if now - lastAdapterSync >= 30 then
+      lastAdapterSync = now
+      local added = false
+      if ns.BankaiHubAdapter and ns.BankaiHubAdapter.ImportSavedVariables and (ns.BankaiHubAdapter.ImportSavedVariables() or 0) > 0 then added = true end
+      if ns.HeadHunterAdapter and ns.HeadHunterAdapter.Init and ns.HeadHunterAdapter.Init() then added = true end
+      if ns.WantedAdapter and ns.WantedAdapter.Init and ns.WantedAdapter.Init() then added = true end
+      if added then boardDirty = true end
+    end
+    if boardDirty or #boardRows == 0 then
+      boardDirty = false
+      M.RefreshBounties()
+    end
+  elseif activeTab == 2 then
+    M.RefreshLeaderboard()
+  elseif activeTab == 3 then
+    M.RefreshBlacklist()
+  elseif activeTab == 5 then
+    M.RefreshSettings()
+  end
+  local label = ns.Layer and ns.Layer.Current and ns.Layer.Current() or "Layer unknown"
+  if not tostring(label):find("^Layer") then label = "Layer " .. tostring(label) end
+  headerMeta:SetText(label)
 end
 
 function M.SetPeriod(p)
@@ -1129,7 +1223,8 @@ end
 
 if ns.Events and ns.Events.On then
   ns.Events.On("BOUNTY_SPOTTED", function()
-    if frame:IsShown() then M.RefreshBounties() end
+    boardDirty = true
+    if frame:IsShown() and activeTab == 1 then M.RefreshBounties() end
   end)
 end
 
@@ -1172,9 +1267,20 @@ function M.Prefill(name)
   postName:SetText(name or "")
 end
 
-ns.Events.On("BOUNTY_CHANGED", function()
-  if frame:IsShown() then M.Refresh() end
-end)
+local refreshQueued = false
+local function queueMainRefresh()
+  boardDirty = true
+  if not frame:IsShown() then return end
+  if not (C_Timer and C_Timer.After) then M.Refresh(); return end
+  if refreshQueued then return end
+  refreshQueued = true
+  C_Timer.After(0.25, function()
+    refreshQueued = false
+    if frame:IsShown() then M.Refresh() end
+  end)
+end
+
+ns.Events.On("BOUNTY_CHANGED", queueMainRefresh)
 ns.Events.On("CLAIM_CHANGED", function()
   if frame:IsShown() then M.Refresh() end
 end)

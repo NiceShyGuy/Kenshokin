@@ -105,17 +105,26 @@ local function draw()
   frame:Show()
   local points = {}
   local cells = ns.Heat and ns.Heat.Stitched(settings.mapWindow) or {}
-  for index = 1, math.min(300, #cells) do
+  local selected = ns.Pins and ns.Pins.selectedTargetKey
+  local limit = math.min(120, #cells)
+  for index = 1, #cells do
     local cell = cells[index]
-    local x, y = canvasPoint(api, cell)
-    if x and y then
-      points[#points + 1] = {
-        x = x, y = y, count = cell.count, intensity = cell.intensity,
-        targets = cell.targets, lead = cell.lead, class = cell.class,
-      }
+    local hasSelected = false
+    if selected and index > limit then
+      for _, t in ipairs(cell.targets or {}) do
+        if t.key == selected then hasSelected = true; break end
+      end
+    end
+    if index <= limit or hasSelected then
+      local x, y = canvasPoint(api, cell)
+      if x and y then
+        points[#points + 1] = {
+          x = x, y = y, count = cell.count, intensity = cell.intensity,
+          targets = cell.targets, lead = cell.lead, class = cell.class,
+        }
+      end
     end
   end
-  local selected = ns.Pins and ns.Pins.selectedTargetKey
   if selected then
     for _, point in ipairs(points) do
       local targets = point.targets or {}
@@ -123,6 +132,11 @@ local function draw()
         if targets[index].key == selected then
           if index > 1 then table.insert(targets, 1, table.remove(targets, index)) end
           point.lead, point.class = targets[1], targets[1].class
+          local s = targets[1].sighting
+          if type(s) == "table" and tonumber(s.mapID) and type(s.x) == "number" and type(s.y) == "number" then
+            local sx, sy = canvasPoint(api, { mapID = tonumber(s.mapID), x = s.x, y = s.y })
+            if sx and sy then point.x, point.y = sx, sy end
+          end
           break
         end
       end
@@ -132,8 +146,19 @@ local function draw()
   refreshBlizzard()
 end
 
+local drawQueued = false
+local function queueDraw()
+  if not (C_Timer and C_Timer.After) then draw(); return end
+  if drawQueued then return end
+  drawQueued = true
+  C_Timer.After(0, function()
+    drawQueued = false
+    draw()
+  end)
+end
+
 function M.Redraw()
-  draw()
+  queueDraw()
 end
 
 function M.Init()
@@ -146,8 +171,8 @@ function M.Init()
   M.active = type(api.IsStitched) == "function"
   overlay()
   if type(api.RegisterCallback) == "function" then
-    pcall(api.RegisterCallback, api, ns, "OpenMap_StitchedChanged", draw)
-    pcall(api.RegisterCallback, api, ns, "OpenMap_ViewChanged", draw)
+    pcall(api.RegisterCallback, api, ns, "OpenMap_StitchedChanged", queueDraw)
+    pcall(api.RegisterCallback, api, ns, "OpenMap_ViewChanged", queueDraw)
   end
   if type(api.RegisterMenuToggle) == "function" then
     pcall(api.RegisterMenuToggle, api, "Kenshokin", {

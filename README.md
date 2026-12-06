@@ -11,7 +11,7 @@ World PvP bounty board for WoW: Forever.
 
 **This addon is in beta and looking for testers.** If you try it, tell us what worked and what broke. A short note in Discord with your client version and what you were doing is enough.
 
-Kenshokin gathers wanted players and bounty reports into one window. You can post bounties, browse reports, see where targets were spotted on the World Map and OpenMap, track nearby enemies in an always-visible floating frame, and keep score called Beri. The Board and heat map only list players of the opposite faction, so a faction member is never reported to the other side.
+Kenshokin gathers wanted players and bounty reports into one resizable window. You can post bounties, browse reports, see where targets were spotted on World Map and OpenMap, track nearby enemies in an always-visible floating frame, and keep score called Beri. Companion-synced bounties from any source are listed on the Board and heat map, while your own sightings never push same-faction players.
 
 Locally created gold bounties can also be posted to Wanted: Dead or... Dead when the target's player GUID is known and Wanted's own rules permit the post. HeadHunter and Bankai Hub remain import-only: they expose no supported cross-addon posting API.
 
@@ -50,17 +50,17 @@ For full functionality, the recommended dependencies are:
 | Leaders | Beri earned for Day, Week, Month, or All time, with peer sync and Discord export |
 | Blacklist | Posters blocked for verified rewards left unpaid |
 | Post | Create a new bounty with optional gold, silver, and copper reward |
-| Settings | Alerts, alert sound picker with preview, kill-proof screenshots, world-map heat, peer sync, Dump / Client check copy box, and Purge leaderboard |
+| Settings | Alerts, alert sound picker preview, kill-proof screenshots, world-map heat, peer sync, nearby frame, tracking arrow (beta), max nameplate distance (41y), 3rd-party settings, Dump / Client check copy box, and Purge leaderboard |
 
 Click the current layer/zone label in the window header to view known layers and request a group invite from Kenshokin peers (who auto-invite and remove you after swapping). The list shows your current layer plus layers where other Kenshokin users are active; your own other layers are hidden. Right-click any Board listing to track a single target across layers (`[TRACKED]`). External addons can also post bounties with full target, sighting, and layer data via `KenshokinAPI.PostBounty` or `"KENSHOKIN"` `EXT_POST` addon messages.
 
-Board rows start with the target's level in Blizzard difficulty colors and append `<Guild>` when known, so low-level targets sort to the top of **Difficulty**. The sort dropdown offers **Beri**, **Gold**, **Last Seen**, **Nearest**, **Difficulty**, and **Guild**; **Nearest** ranks same-map targets by distance, then same-zone targets. Select a row and press Up/Down to move through the list. The Board and companion adapters refresh every 60 seconds even while another tab is open, so `Last seen` ages correctly without reopening the window.
+Board rows start with the target's level in Blizzard difficulty colors, append <Guild> when known, and show Last seen zone, coordinates, and relative age (s/m/h/d ago). The sort dropdown offers **Beri**, **Gold**, **Last Seen**, **Nearest**, **Difficulty**, and **Guild**; **Nearest** ranks same-map targets by distance, then same-zone targets. Select a row and press Up/Down to move through the list.
 
 On the World Map and OpenMap, each target's latest sighting renders as a class-colored pin (overlapping pins at the same location fan out automatically). Selecting a bounty or clicking **Map** highlights its pin with a gold and black contrast border, and left-clicking any map pin opens Kenshokin, switches to **Board**, selects that target, and scrolls to its listing. Pin tooltips show the difficulty-colored level and `<Guild>` when known.
 
 Kenshokin records level, class, race, and guild when it spots a target, when you post a bounty, and from Wanted: Dead or... Dead and HeadHunter - Wanted: Dead or Alive saved data on load and reload. Guild names are sent with sightings to companions that accept them (Wanted: Dead or... Dead, HeadHunter - Wanted: Dead or Alive where available); sightings for your own faction are never pushed to companions or other Kenshokin users.
 
-Only active bounty targets appear as map pins; ordinary enemy sightings are excluded.
+Only open, visible Bounty Board targets appear as map pins; ordinary enemy sightings and closed bounties are excluded.
 
 ## Nearby tracker
 
@@ -68,11 +68,11 @@ An always-visible floating frame lists detected enemy players nearby. Player det
 - Bounty targets are marked with a skull icon in the list and a skull raid marker over their head in the wild.
 - An enemy targeting you triggers a single `TARGETING YOU: <FullName>` warning and alert sound.
 - Left-click a row to target that player with a secure `/targetexact` macro. During combat the row list keeps the names it had when combat started, so a click always targets the name shown.
-- While an enemy is targeting you, the arrow beside the title follows their nameplate and shows **Ahead**, **Left**, **Right**, or **Behind** as you move and turn. Enemy nameplates must be shown for the arrow to follow them.
+- Optional **Show tracking arrow** (Settings, beta, off by default) shows a movable directional arrow toward your current target or an enemy targeting you.
 - Wins and losses (`W-L`) accumulate in the sightings list, including losses when targeting enemies kill you.
-- Click **L** to open the sortable **Enemy Statistics** window (Name, Level, Class, Wins, Losses, Zone, Seen).
+- Use < / > to cycle **Nearby**, **Last Hour**, **Ignore**, and **KOS**; click the note icon for the resizable, sortable **Enemy Statistics** window (Statistics, Nearby, Last Hour, Ignore, KOS).
 - Click **X** to hide the frame (also toggled via **Nearby enemy frame** in Settings).
-- Right-click any player in either view to prefill the **Post** tab.
+- Right-click any player in either view to add them to KOS and prefill the **Post** tab; Alt+Right-click toggles Ignore.
 
 ## Claiming rewards
 
@@ -92,7 +92,7 @@ Kenshokin tracks confirmed combat-log kills, awards Beri, and handles claim mail
 You can apply all of these automatically by clicking **Set 3rd-party settings** in Kenshokin's **Settings** tab (which updates settings in third-party addons Wanted: Dead or... Dead, Bankai Hub, and HeadHunter - Wanted: Dead or Alive; run `/reload` if HeadHunter is installed).
 
 ### Bankai Hub
-- **Settings -> Enemy list**: off
+- **Settings -> Enemy list**: off (toggle manually in Bankai Hub)
 
 ### Wanted: Dead or... Dead
 - **Alerts -> Enemy Detection**: Open the nearby window when an enemy appears: off
@@ -108,8 +108,6 @@ You can apply all of these automatically by clicking **Set 3rd-party settings** 
 - **Sharing and Display -> Kill proof and check**: Take a proof screenshot when I kill a bounty target: off
 - **Sharing and Display -> Maps**: Current stats on the map: off
 
-### Bankai Hub
-- **Settings -> Enemy list**: off
 
 ### HeadHunter - Wanted: Dead or Alive
 - **General -> Alerts**: Alerts: off, Alert sound: off, Popup: off, Bully and Deadbeat alerts: off, Duel spot alerts: off

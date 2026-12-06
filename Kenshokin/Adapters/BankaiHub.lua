@@ -58,21 +58,58 @@ function A.ImportSavedVariables()
   local db = _G.BankaiHubDB
   if type(db) ~= "table" then return 0 end
   local count, now = 0, ns.Util.Now()
-  local lastSeen = type(db.lastSeen) == "table" and db.lastSeen or {}
-  for key, entry in pairs(lastSeen) do
-    if type(key) == "string" and type(entry) == "table" then
-      local name = key:gsub("%-", " ")
-      local ts, x, y = tonumber(entry.ts), tonumber(entry.x), tonumber(entry.y)
-      local targetKey = ns.Util.NameKey(name)
-      if targetKey and ts and ts > 0 and ts <= now + 300 and ns.Bounties.ForTarget(targetKey) then
-        local target = ns.Targets.Get(targetKey)
-        importProfile(name, target)
-        local latest = target and target.lastSighting
-        if not latest or ts >= (tonumber(latest.t) or 0) then
-          if ns.Sightings.RecordExternal(name, {
-            t = ts, zoneName = entry.zone, x = x, y = y, coordScale = "percent",
-            by = "BankaiHub", source = "BankaiHub",
-          }) then count = count + 1 end
+  local kdb = ns.DB and ns.DB.Get and ns.DB.Get()
+  local reports = kdb and kdb.reports
+  for id, p in pairs(type(db.posts) == "table" and db.posts or {}) do
+    if type(id) == "string" and type(p) == "table" and p.kind == "bounty" then
+      local rawTarget = type(p[1]) == "string" and p[1]:match("^%s*(.-)%s*$") or ""
+      local target = ns.Util.SafeName(p[1]) or (rawTarget ~= "" and rawTarget or nil)
+      local created = tonumber(p.ts or p.at or p.created) or 0
+      local amount = moneyCopper(p[2]) or 0
+      if target and created > 0 and not p.del and not p.void and not p.paid and not p.claimed then
+        local cleanID = id:gsub("[%c:;~,|]", ""):sub(1, 80)
+        if not (reports and reports["bankaihub:" .. cleanID]) then
+          local poster = ns.Util.SafeName(p.author) or "BankaiHub"
+          local inserted = ns.Bounties.Import({
+            target = target,
+            poster = poster,
+            origin = "bankaihub",
+            originRef = id,
+            reward = { kind = amount > 0 and "gold" or "none", amount = amount },
+            note = tostring(p[3] or ""):sub(1, 60),
+            created = created,
+            sourceExpires = created + 7 * 86400,
+            expires = created + 30 * 86400,
+            passive = true,
+            verified = false,
+          })
+          if inserted then count = count + 1 end
+        end
+      elseif p.void then
+        ns.Bounties.NoteSource("bankaihub", id, "void", false)
+      elseif p.paid then
+        ns.Bounties.NoteSource("bankaihub", id, "paid", false)
+      end
+    end
+  end
+  if not A.bulkImported then
+    A.bulkImported = true
+    local lastSeen = type(db.lastSeen) == "table" and db.lastSeen or {}
+    for key, entry in pairs(lastSeen) do
+      if type(key) == "string" and type(entry) == "table" then
+        local name = key:gsub("%-", " ")
+        local ts, x, y = tonumber(entry.ts), tonumber(entry.x), tonumber(entry.y)
+        local targetKey = ns.Util.NameKey(name)
+        if targetKey and ts and ts > 0 and ts <= now + 300 and ns.Bounties.ForTarget(targetKey) then
+          local target = ns.Targets.Get(targetKey)
+          importProfile(name, target)
+          local latest = target and target.lastSighting
+          if not latest or ts >= (tonumber(latest.t) or 0) then
+            if ns.Sightings.RecordExternal(name, {
+              t = ts, zoneName = entry.zone, x = x, y = y, coordScale = "percent",
+              by = "BankaiHub", source = "BankaiHub",
+            }) then count = count + 1 end
+          end
         end
       end
     end

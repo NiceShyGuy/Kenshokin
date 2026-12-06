@@ -133,6 +133,7 @@ local function nextProofShot()
     proofStamp = _G.CreateFrame("Frame", nil, _G.UIParent, _G.BackdropTemplateMixin and "BackdropTemplate" or nil)
     proofStamp:SetFrameStrata("FULLSCREEN_DIALOG")
     proofStamp:SetSize(720, 74)
+    if ns.Theme and ns.Theme.ScaleFrame then ns.Theme.ScaleFrame(proofStamp, 720, 74) end
     proofStamp:SetPoint("TOP", 0, -120)
     if proofStamp.SetBackdrop then
       proofStamp:SetBackdrop({

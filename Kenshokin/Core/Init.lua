@@ -30,7 +30,19 @@ local function startTicker()
   ns.refreshTicker = C_Timer.NewTicker(REFRESH_EVERY, refreshTick)
 end
 
+local KNOWN_ADDON_PREFIXES = {
+  WNTD = true,
+  HeadHunter = true,
+}
+
 frame:SetScript("OnEvent", function(_, event, ...)
+  if event == "CHAT_MSG_ADDON" then
+    local prefix = ...
+    if prefix ~= (ns.Protocol and ns.Protocol.PREFIX) and not KNOWN_ADDON_PREFIXES[prefix] then return end
+    if prefix == "WNTD" and ns.Adapter and ns.Adapter.State and ns.Adapter.State("WantedDeadOrDead", "WantedDeadOrDead") == "loaded" then return end
+    ns.Events.Emit(event, ...)
+    return
+  end
   if event == "ADDON_LOADED" and ... == addonName then
     ns.DB.Init()
     ns.Adapter.Init()
@@ -57,6 +69,9 @@ frame:SetScript("OnEvent", function(_, event, ...)
     end
     if ... == "HeadHunter" then ns.HeadHunterAdapter.Init() end
   elseif event == "PLAYER_LOGIN" or event == "PLAYER_ENTERING_WORLD" then
+    if event == "PLAYER_LOGIN" and SetCVar and ns.SettingsUI and ns.SettingsUI.Get("nameplateMaxDistance") ~= false then
+      pcall(SetCVar, "nameplateMaxDistance", 41)
+    end
     pollAdapters()
     if C_Timer and C_Timer.After then C_Timer.After(2, pollAdapters) end
   elseif event == "MAIL_SHOW" and ns.Mail then
