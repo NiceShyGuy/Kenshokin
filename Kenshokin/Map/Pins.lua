@@ -101,7 +101,19 @@ local function onPinEnter(self)
   local report = info.key and ns.Bounties and ns.Bounties.ForTarget and ns.Bounties.ForTarget(info.key)
   if type(report) == "table" then
     local beri = ns.Beri and ns.Beri.ForTarget and ns.Beri.ForTarget(info.key) or 0
-    local rw = ns.Theme and ns.Theme.Reward and ns.Theme.Reward(report) or "no reward"
+    local db = ns.DB and ns.DB.Get and ns.DB.Get()
+    local mode = (db and db.settings and db.settings.unverified) or "grey"
+    local totalGold = 0
+    if ns.Bounties and ns.Bounties.List then
+      for _, r in ipairs(ns.Bounties.List()) do
+        if r.targetKey == info.key and r.state == "open" and (mode ~= "hide" or r.verified == true) and r.reward and r.reward.kind == "gold" then
+          totalGold = totalGold + (tonumber(r.reward.amount) or 0)
+        end
+      end
+    end
+    local rw = (totalGold > 0 and ns.Util and ns.Util.CopperToGold and ns.Util.CopperToGold(totalGold))
+      or (ns.Theme and ns.Theme.Reward and ns.Theme.Reward(report))
+      or "no reward"
     GameTooltip:AddLine(string.format("Bounty: %s (%d Beri)", rw, beri), 0.94, 0.72, 0.25)
   end
   local s = info.sighting

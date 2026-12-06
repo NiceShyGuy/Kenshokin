@@ -103,6 +103,11 @@ end
 
 function B.Recalculate(key) return syncTarget(key) end
 
+function B.ForTarget(key)
+	if not key then return 0 end
+	return syncTarget(key)
+end
+
 function B.CollectTarget(targetKey, hunterName)
   local db, now = ns.DB.Get(), ns.Util.Now()
   local hunterKey = ns.Util.NameKey(hunterName)

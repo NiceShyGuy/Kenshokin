@@ -223,6 +223,24 @@ local function makeList(parent, topOffset, bottomOffset)
   return c, wrap
 end
 
+local SUB_BG = { 0.048, 0.055, 0.072, 0.94 }
+local classSelColors = {}
+local function getClassSel(classFile)
+  if not classFile or not _G.RAID_CLASS_COLORS or not _G.RAID_CLASS_COLORS[classFile] then
+    return C.rowSel, C.gold
+  end
+  local cached = classSelColors[classFile]
+  if not cached then
+    local cc = _G.RAID_CLASS_COLORS[classFile]
+    cached = {
+      bg = { (cc.r or 1) * 0.18, (cc.g or 0.8) * 0.18, (cc.b or 0.3) * 0.18, 0.92 },
+      border = { cc.r or 1, cc.g or 0.8, cc.b or 0.3, 0.95 },
+    }
+    classSelColors[classFile] = cached
+  end
+  return cached.bg, cached.border
+end
+
 local function paintRows(content, rows, onClick)
   for i, item in ipairs(rows) do
     local r = content.rows[i]
@@ -248,17 +266,21 @@ local function paintRows(content, rows, onClick)
       end)
       content.rows[i] = r
     end
-    local selBg, selBorder, markColor = C.rowSel, C.gold, C.gold
-    if item.selected and item.class and _G.RAID_CLASS_COLORS and _G.RAID_CLASS_COLORS[item.class] then
-      local cc = _G.RAID_CLASS_COLORS[item.class]
-      selBg = { (cc.r or 1) * 0.18, (cc.g or 0.8) * 0.18, (cc.b or 0.3) * 0.18, 0.92 }
-      selBorder = { cc.r or 1, cc.g or 0.8, cc.b or 0.3, 0.95 }
-      markColor = selBorder
+    local isSub = item.isSubRow == true
+    if r._isSub ~= isSub then
+      r._isSub = isSub
+      r.mark:ClearAllPoints()
+      r.mark:SetPoint("LEFT", isSub and 14 or 4, 0)
+      r.left:ClearAllPoints()
+      r.left:SetPoint("LEFT", isSub and 28 or 14, 0)
+      r.left:SetPoint("RIGHT", r.right, "LEFT", -12, 0)
     end
-    local selKey = (item.selected and ("1:" .. tostring(item.class or ""))) or ("0:" .. tostring(i % 2))
+    local selBg, selBorder = getClassSel(item.selected and item.class or nil)
+    local markColor = item.selected and selBorder or C.gold
+    local selKey = (item.selected and ("1:" .. tostring(item.class or "")) or ("0:" .. tostring(i % 2))) .. (isSub and ":sub" or "")
     if r._selKey ~= selKey then
       r._selKey = selKey
-      local bg = item.selected and selBg or ((i % 2 == 1) and C.rowA or C.rowB)
+      local bg = item.selected and selBg or (isSub and SUB_BG or ((i % 2 == 1) and C.rowA or C.rowB))
       skin(r, bg, item.selected and selBorder or C.border)
       r.mark:SetColorTexture(markColor[1], markColor[2], markColor[3], 1)
       r.mark:SetShown(item.selected == true)
@@ -276,7 +298,8 @@ local function paintRows(content, rows, onClick)
 end
 
 -- TAB 1: Board
-local selectedReport, selectedEntry, sortBy = nil, nil, "beri"
+local selectedReport, selectedEntry, selectedSingleReport, sortBy = nil, nil, false, "beri"
+local expandedTargets = {}
 local boardSearchBox, boardSearch = makeInput(pages[1], 240, 28)
 boardSearchBox:SetPoint("TOPLEFT", 0, 0)
 boardSearch:SetScript("OnTextChanged", function() M.RefreshBounties() end)
@@ -344,7 +367,8 @@ detailText:SetText("Select a bounty above to prepare claim mail (requires confir
 
 local claimBtn = makeBtn(detailCard, "Claim", 110, 26, function()
   if not selectedReport or not ns.Payments or not ns.Payments.RequestClaimMail then return end
-  local ok, msg = ns.Payments.RequestClaimMail(selectedReport)
+  local reports = (not selectedSingleReport and selectedEntry and selectedEntry.reports) or nil
+  local ok, msg = ns.Payments.RequestClaimMail(selectedReport, reports)
   if msg then print("Kenshokin: " .. msg) end
   if ok then M.Refresh() end
 end, true)
@@ -352,12 +376,30 @@ claimBtn:SetPoint("BOTTOMLEFT", 14, 10)
 
 local closeClaimBtn = makeBtn(detailCard, "Reward Claimed", 120, 26, function()
   if not selectedReport or not ns.Payments or not ns.Payments.ConfirmReceived then return end
-  if ns.Payments.ConfirmReceived(selectedReport.id) then
-    print("Kenshokin: bounty closed out as reward claimed.")
-    selectedReport = nil
-    M.Refresh()
+  if selectedSingleReport or not selectedEntry or not selectedEntry.reports or #selectedEntry.reports <= 1 then
+    if ns.Payments.ConfirmReceived(selectedReport.id) then
+      print("Kenshokin: bounty closed out as reward claimed.")
+      selectedReport = nil
+      selectedEntry = nil
+      selectedSingleReport = false
+      M.Refresh()
+    else
+      print("Kenshokin: only the hunter with a confirmed kill on a killed bounty can close it out.")
+    end
   else
-    print("Kenshokin: only the hunter with a confirmed kill on a killed bounty can close it out.")
+    local closed = 0
+    for _, rep in ipairs(selectedEntry.reports) do
+      if ns.Payments.ConfirmReceived(rep.id) then closed = closed + 1 end
+    end
+    if closed > 0 then
+      print(string.format("Kenshokin: %d bounty post%s closed out as reward claimed.", closed, closed == 1 and "" or "s"))
+      selectedReport = nil
+      selectedEntry = nil
+      selectedSingleReport = false
+      M.Refresh()
+    else
+      print("Kenshokin: only the hunter with a confirmed kill on a killed bounty can close it out.")
+    end
   end
 end)
 closeClaimBtn:SetPoint("LEFT", claimBtn, "RIGHT", 8, 0)
@@ -415,7 +457,8 @@ end
 local discordBtn = makeBtn(detailCard, "Copy for Discord", 130, 26, function()
   if not selectedReport or not ns.Discord then return end
   if not (ns.Payments and ns.Payments.HasConfirmedKill and ns.Payments.HasConfirmedKill(selectedReport.targetKey)) then return end
-  M.ShowCopy(ns.Discord.ClaimText(selectedReport))
+  local reports = (not selectedSingleReport and selectedEntry and selectedEntry.reports) or nil
+  M.ShowCopy(ns.Discord.ClaimText(selectedReport, reports))
 end)
 discordBtn:SetPoint("LEFT", closeClaimBtn, "RIGHT", 8, 0)
 
@@ -949,20 +992,10 @@ end
 
 local function updateDetailText()
   if not selectedReport then
-    detailText:SetText("Select a bounty above to prepare claim mail (requires confirmed combat-log kill) or copy Discord announcement.")
+    detailText:SetText("Select a bounty above to prepare claim mail (requires confirmed combat-log kill) or copy Discord announcement. Ctrl+Left-click a bounty to view all posters.")
     return
   end
   local r = selectedReport
-  local posters, seenPosters = {}, {}
-  for _, rep in ipairs((selectedEntry and selectedEntry.reports) or { r }) do
-    local p = (rep.poster and rep.poster ~= "") and rep.poster or "Unknown"
-    local pk = (ns.Util and ns.Util.NameKey and ns.Util.NameKey(p)) or p:lower()
-    if not seenPosters[pk] then
-      seenPosters[pk] = true
-      posters[#posters + 1] = p
-    end
-  end
-  local posterPart = #posters > 1 and string.format("Posters (%d): %s", #posters, table.concat(posters, ", ")) or ("Poster: " .. (posters[1] or "Unknown"))
   local loc = placeText(r.targetKey)
   local locPart = loc ~= "" and (" | Seen: " .. loc) or ""
   local target = ns.Targets and ns.Targets.Get and ns.Targets.Get(r.targetKey)
@@ -973,8 +1006,45 @@ local function updateDetailText()
   local layerPart = layerValue and layerValue ~= "" and (" | Layer " .. tostring(layerValue)) or ""
   local killed = r.state == "claimed" or (ns.Payments and ns.Payments.HasConfirmedKill and ns.Payments.HasConfirmedKill(r.targetKey))
   local status = killed and "KILLED" or r.state
-  local mailPart = r.mailPrepared and " | Mail prepared" or ""
-  detailText:SetText(string.format("%s%s%s | %s | Source: %s | %s | %s%s%s%s", lvlTag, r.target, guildPart, posterPart, originLabel(r.origin), status, ns.Theme.Reward(r), locPart, layerPart, mailPart))
+  local posterPart, sourcePart, beriAmt, rewardText, mailPart
+  if selectedSingleReport or not selectedEntry then
+    posterPart = "Poster: " .. ((r.poster and r.poster ~= "") and r.poster or "Unknown")
+    sourcePart = originLabel(r.origin)
+    beriAmt = (ns.Beri and ns.Beri.ForReport and ns.Beri.ForReport(r)) or 0
+    rewardText = (ns.Theme and ns.Theme.Reward and ns.Theme.Reward(r)) or "no reward"
+    mailPart = r.mailPrepared and " | Mail prepared" or ""
+  else
+    local posters, seenPosters, sources, seenSources = {}, {}, {}, {}
+    local anyPrepared = false
+    for _, rep in ipairs(selectedEntry.reports or { r }) do
+      local p = (rep.poster and rep.poster ~= "") and rep.poster or "Unknown"
+      local pk = (ns.Util and ns.Util.NameKey and ns.Util.NameKey(p)) or p:lower()
+      if not seenPosters[pk] then
+        seenPosters[pk] = true
+        posters[#posters + 1] = p
+      end
+      local src = originLabel(rep.origin)
+      if not seenSources[src] then
+        seenSources[src] = true
+        sources[#sources + 1] = src
+      end
+      if rep.mailPrepared then anyPrepared = true end
+    end
+    if #posters > 4 then
+      posterPart = string.format("Posters (%d): %s, %s, %s, +%d", #posters, posters[1], posters[2], posters[3], #posters - 3)
+    elseif #posters > 1 then
+      posterPart = string.format("Posters (%d): %s", #posters, table.concat(posters, ", "))
+    else
+      posterPart = "Poster: " .. (posters[1] or "Unknown")
+    end
+    sourcePart = table.concat(sources, ", ")
+    beriAmt = selectedEntry.beri or 0
+    rewardText = (selectedEntry.statedGold and selectedEntry.statedGold > 0 and ns.Util and ns.Util.CopperToGold and ns.Util.CopperToGold(selectedEntry.statedGold))
+      or (ns.Theme and ns.Theme.Reward and ns.Theme.Reward(r))
+      or "no reward"
+    mailPart = anyPrepared and " | Mail prepared" or ""
+  end
+  detailText:SetText(string.format("%s%s%s | %s | Source: %s | %s | %d Beri | %s%s%s%s", lvlTag, r.target, guildPart, posterPart, sourcePart, status, beriAmt, rewardText, locPart, layerPart, mailPart))
 end
 
 local function scrollBoardToIndex(idx)
@@ -1003,10 +1073,11 @@ function M.SelectTarget(targetKey)
   if not targetKey then return false end
   if ns.Pins then ns.Pins.selectedTargetKey = targetKey end
   if not ns.BountyBoard or not ns.BountyBoard.Rows then return false end
-  for idx, entry in ipairs(ns.BountyBoard.Rows(sortBy, { query = "", state = "open" })) do
+  for idx, entry in ipairs(ns.BountyBoard.Rows(sortBy, { query = "", state = "board" })) do
     if entry.targetKey == targetKey and entry.reports and entry.reports[1] then
       selectedReport = entry.reports[1]
       selectedEntry = entry
+      selectedSingleReport = false
       if boardSearch and boardSearch:GetText() ~= "" then
         boardSearch:SetText("")
       end
@@ -1024,6 +1095,14 @@ end
 
 local boardRows = {}
 
+local function isRowSelected(rowItem)
+  if not selectedReport or not rowItem or not rowItem.record then return false end
+  if selectedSingleReport then
+    return rowItem.isSubRow == true and rowItem.record.id == selectedReport.id
+  end
+  return not rowItem.isSubRow and (rowItem.record.targetKey == selectedReport.targetKey or rowItem.record.id == selectedReport.id)
+end
+
 local function selectBoardItem(item, idx)
   if not item then return end
   trackMenu:Hide()
@@ -1038,21 +1117,17 @@ local function selectBoardItem(item, idx)
   end
   if idx then scrollBoardToIndex(idx) end
   for i, rowItem in ipairs(boardRows) do
-    local isSel = (rowItem == item) or (selectedReport and rowItem.record and (rowItem.record.targetKey == selectedReport.targetKey or rowItem.record.id == selectedReport.id))
+    local isSel = (rowItem == item) or isRowSelected(rowItem)
     local wasSel = rowItem.selected == true
     if isSel ~= wasSel then
       rowItem.selected = isSel
       local r = boardList.rows[i]
       if r then
-        local selBg, selBorder, markColor = C.rowSel, C.gold, C.gold
-        if isSel and rowItem.class and _G.RAID_CLASS_COLORS and _G.RAID_CLASS_COLORS[rowItem.class] then
-          local cc = _G.RAID_CLASS_COLORS[rowItem.class]
-          selBg = { (cc.r or 1) * 0.18, (cc.g or 0.8) * 0.18, (cc.b or 0.3) * 0.18, 0.92 }
-          selBorder = { cc.r or 1, cc.g or 0.8, cc.b or 0.3, 0.95 }
-          markColor = selBorder
-        end
-        r._selKey = (isSel and ("1:" .. tostring(rowItem.class or ""))) or ("0:" .. tostring(i % 2))
-        local bg = isSel and selBg or ((i % 2 == 1) and C.rowA or C.rowB)
+        local isSub = rowItem.isSubRow == true
+        local selBg, selBorder = getClassSel(isSel and rowItem.class or nil)
+        local markColor = isSel and selBorder or C.gold
+        r._selKey = (isSel and ("1:" .. tostring(rowItem.class or "")) or ("0:" .. tostring(i % 2))) .. (isSub and ":sub" or "")
+        local bg = isSel and selBg or (isSub and SUB_BG or ((i % 2 == 1) and C.rowA or C.rowB))
         skin(r, bg, isSel and selBorder or C.border)
         r.mark:SetColorTexture(markColor[1], markColor[2], markColor[3], 1)
         r.mark:SetShown(isSel)
@@ -1072,7 +1147,7 @@ frame:SetScript("OnKeyDown", function(self, key)
     if not inCombat and self.SetPropagateKeyboardInput then self:SetPropagateKeyboardInput(false) end
     local curIdx = nil
     for i, item in ipairs(boardRows) do
-      if item.selected or (selectedReport and item.record and (item.record.targetKey == selectedReport.targetKey or item.record.id == selectedReport.id)) then
+      if item.selected or isRowSelected(item) then
         curIdx = i
         break
       end
@@ -1085,6 +1160,7 @@ frame:SetScript("OnKeyDown", function(self, key)
     else
       nextIdx = math.max(1, curIdx - 1)
     end
+    selectedSingleReport = boardRows[nextIdx] and boardRows[nextIdx].isSubRow == true
     selectBoardItem(boardRows[nextIdx], nextIdx)
   elseif not inCombat and self.SetPropagateKeyboardInput then
     self:SetPropagateKeyboardInput(true)
@@ -1095,10 +1171,10 @@ function M.RefreshBounties()
   local rows, q = {}, (boardSearch:GetText() or ""):lower()
   local stillPresent = false
   local trackedKey = ns.Layer and ns.Layer.GetTrackedTarget and ns.Layer.GetTrackedTarget()
-  for _, entry in ipairs(ns.BountyBoard.Rows(sortBy, { query = q, state = "open" })) do
+  for _, entry in ipairs(ns.BountyBoard.Rows(sortBy, { query = q, state = "board" })) do
     local r = entry.reports[1]
     if r then
-      local isSel = selectedReport and (selectedReport.targetKey == entry.targetKey or selectedReport.id == r.id)
+      local isSel = (not selectedSingleReport) and selectedReport and (selectedReport.targetKey == entry.targetKey or selectedReport.id == r.id)
       if isSel then
         stillPresent = true
         selectedReport = r
@@ -1109,24 +1185,69 @@ function M.RefreshBounties()
       local guildPart = (target and target.guild and target.guild ~= "") and (" <" .. target.guild .. ">") or ""
       local loc = placeText(entry.targetKey)
       local locPart = loc ~= "" and (" | " .. loc) or ""
-      local killed = r.state == "claimed" or (ns.Payments and ns.Payments.HasConfirmedKill and ns.Payments.HasConfirmedKill(r.targetKey))
+      local hasKill = ns.Payments and ns.Payments.HasConfirmedKill and ns.Payments.HasConfirmedKill(r.targetKey)
+      local killed = r.state == "claimed" or hasKill
       local killedTag = killed and "  [KILLED]" or ""
-      local mailTag = r.mailPrepared and "  [Mail Prepared]" or ""
+      local anyMailPrepared = false
+      for _, rep in ipairs(entry.reports) do
+        if rep.mailPrepared then anyMailPrepared = true; break end
+      end
+      local mailTag = anyMailPrepared and "  [Mail Prepared]" or ""
       local trackedTag = (trackedKey and trackedKey == entry.targetKey) and "  |cff4fd36b[TRACKED]|r" or ""
+      local expanded = expandedTargets[entry.targetKey] == true
+      local postTag = (#entry.reports > 1) and (expanded and "  |cffd4af37[-]|r" or string.format("  |cff9aa3b2[+%d]|r", #entry.reports - 1)) or ""
+      local totalReward = (entry.statedGold and entry.statedGold > 0 and ns.Util and ns.Util.CopperToGold and ns.Util.CopperToGold(entry.statedGold))
+        or (ns.Theme and ns.Theme.Reward and ns.Theme.Reward(r))
+        or "no reward"
       rows[#rows + 1] = {
         record = r,
         entry = entry,
+        targetKey = entry.targetKey,
         class = target and target.class or nil,
         selected = isSel,
-        left = string.format("%s%s|cff4fd36b%s|r - %s%s%s%s%s", lvlTag, r.target, guildPart, r.poster or "Unknown", locPart, killedTag, mailTag, trackedTag),
-        right = string.format("%d Beri | %s", entry.beri or 0, ns.Theme.Reward(r)),
+        left = string.format("%s%s|cff4fd36b%s|r - %s%s%s%s%s%s", lvlTag, r.target, guildPart, r.poster or "Unknown", postTag, locPart, killedTag, mailTag, trackedTag),
+        right = string.format("%d Beri | %s", entry.beri or 0, totalReward),
       }
+      if expanded then
+        local seenSubPosters = {}
+        for _, subReport in ipairs(entry.reports) do
+          local isSubSel = selectedSingleReport and selectedReport and selectedReport.id == subReport.id
+          if isSubSel then
+            stillPresent = true
+            selectedReport = subReport
+            selectedEntry = entry
+          end
+          local subBeri = 0
+          if ns.Beri and ns.Beri.Counts and ns.Beri.Counts(subReport) then
+            local pk = ns.Beri.PosterKey(subReport)
+            if pk and not seenSubPosters[pk] then
+              seenSubPosters[pk] = true
+              subBeri = 100
+            end
+          elseif not ns.Beri then
+            subBeri = 100
+          end
+          local subKilledTag = (subReport.state == "claimed" or hasKill) and "  [KILLED]" or ""
+          local subMailTag = subReport.mailPrepared and "  [Mail Prepared]" or ""
+          rows[#rows + 1] = {
+            isSubRow = true,
+            record = subReport,
+            entry = entry,
+            targetKey = entry.targetKey,
+            class = target and target.class or nil,
+            selected = isSubSel,
+            left = string.format("|cffd4af37>|r %s (%s)%s%s", subReport.poster or "Unknown", originLabel(subReport.origin), subKilledTag, subMailTag),
+            right = string.format("%d Beri | %s", subBeri, ns.Theme.Reward(subReport)),
+          }
+        end
+      end
     end
   end
   boardRows = rows
   if selectedReport and not stillPresent then
     selectedReport = nil
     selectedEntry = nil
+    selectedSingleReport = false
   end
   updateDetailText()
   paintRows(boardList, rows, function(item, btn, idx)
@@ -1134,6 +1255,16 @@ function M.RefreshBounties()
       showTrackMenu(item.record, item.class)
       return
     end
+    if btn == "LeftButton" and IsControlKeyDown and IsControlKeyDown() and item.targetKey then
+      expandedTargets[item.targetKey] = not expandedTargets[item.targetKey]
+      selectedSingleReport = false
+      selectedEntry = item.entry
+      selectedReport = (item.entry and item.entry.reports and item.entry.reports[1]) or item.record
+      if ns.Pins then ns.Pins.selectedTargetKey = item.targetKey end
+      M.RefreshBounties()
+      return
+    end
+    selectedSingleReport = item.isSubRow == true
     selectBoardItem(item, idx)
   end)
   updateBoardButtons()

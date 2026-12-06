@@ -65,8 +65,12 @@ end
 
 function P.ConfirmReceived(reportID)
   local report = ns.DB.Get().reports[reportID]
-  if not report or (report.state ~= "claimed" and report.state ~= "dispute") then return false end
-  local isHunter = ns.Util.SameCharacter(ns.Util.PlayerName(), report.hunter) or P.HasConfirmedKill(report.targetKey)
+  if not report then return false end
+  local hasKill = P.HasConfirmedKill(report.targetKey)
+  if report.state ~= "claimed" and report.state ~= "dispute" and not (report.state == "open" and hasKill) then
+    return false
+  end
+  local isHunter = ns.Util.SameCharacter(ns.Util.PlayerName(), report.hunter) or hasKill
   if not isHunter then return false end
   report.state = "paid"
   return finishPaid(report, report.verified and "hunter-confirmed" or "manual")
@@ -216,9 +220,16 @@ function P.OnPartyKill(attackerGUID, victimGUID)
     db.confirmedKills = db.confirmedKills or {}
     db.confirmedKills[key] = { at = now, hunter = hunter }
   end
+  local targetReports = {}
+  if ns.Bounties and ns.Bounties.List then
+    for _, r in ipairs(ns.Bounties.List()) do
+      if r.targetKey == key then targetReports[#targetReports + 1] = r end
+    end
+  end
+  if #targetReports == 0 then targetReports[1] = report end
   local settled = ns.Bounties.Settle(key, hunter, false)
   local victimName = report.target or key
-  queueProofShot(hunter, victimName, { report })
+  queueProofShot(hunter, victimName, targetReports)
   local bh = _G.BankaiHub
   if type(bh) == "table" and type(bh.Data) == "table" and type(bh.Data.BountyFor) == "function" and type(bh.Data.Claim) == "function" then
     local ok, bid = pcall(bh.Data.BountyFor, key, ns.Util.PlayerName())
@@ -259,28 +270,60 @@ local function submitNativeClaim(report)
   return false
 end
 
-function P.RequestClaimMail(report)
+function P.RequestClaimMail(report, reports)
   if type(report) ~= "table" then return false, "Select a bounty first." end
   if not P.HasConfirmedKill(report.targetKey) then
     return false, "No confirmed kill recorded in combat log for " .. tostring(report.target) .. "."
   end
-  local nativeSent = submitNativeClaim(report)
+  local list = (type(reports) == "table" and #reports > 0) and reports or { report }
+  local nativeSent = false
+  local candidates = {}
+  for _, rep in ipairs(list) do
+    if type(rep) == "table" then
+      if submitNativeClaim(rep) then nativeSent = true end
+      local p = ns.Util.SafeName(rep.poster)
+      if p and p ~= "Unknown" then
+        candidates[#candidates + 1] = { report = rep, poster = p }
+      end
+    end
+  end
   if not MailFrame or not MailFrame.IsShown or not MailFrame:IsShown() then
     if nativeSent then
       return true, "Native BankaiHub claim sent. Open a mailbox to also prepare the claim mail for " .. tostring(report.poster or "the bounty poster") .. "."
     end
     return false, "Open a mailbox first to prepare the claim mail for " .. tostring(report.poster or "the bounty poster") .. "."
   end
-  local poster = ns.Util.SafeName(report.poster)
-  if not poster or poster == "Unknown" then
+  if #candidates == 0 then
     return false, "Bounty poster unknown; cannot prepare mail."
   end
-  local body = string.format("Kenshokin confirmed kill in combat log for %s (bounty %s) by %s.", tostring(report.target), tostring(report.id), ns.Util.PlayerName())
+  local chosen = candidates[1]
+  for _, c in ipairs(candidates) do
+    if not c.report.mailPrepared then
+      chosen = c
+      break
+    end
+  end
+  local rep, poster = chosen.report, chosen.poster
+  local body = string.format("Kenshokin confirmed kill in combat log for %s (bounty %s) by %s.", tostring(rep.target), tostring(rep.id), ns.Util.PlayerName())
   if SendMailNameEditBox and SendMailSubjectEditBox then
     SendMailNameEditBox:SetText(poster)
-    SendMailSubjectEditBox:SetText(ns.Mail.Subject(report.id))
+    SendMailSubjectEditBox:SetText(ns.Mail.Subject(rep.id))
     if SendMailBodyEditBox then SendMailBodyEditBox:SetText(body) end
-    report.mailPrepared = true
+    rep.mailPrepared = true
+    if #candidates > 1 then
+      local prepared, nextPoster = 0, nil
+      for _, c in ipairs(candidates) do
+        if c.report.mailPrepared then
+          prepared = prepared + 1
+        elseif not nextPoster then
+          nextPoster = c.poster
+        end
+      end
+      if nextPoster then
+        return true, string.format("Claim mail prepared for %s (%d/%d). Send it, then click Claim again for %s.", poster, prepared, #candidates, nextPoster)
+      end
+      return true, string.format("Claim mail prepared for %s (%d/%d posters prepared).", poster, prepared, #candidates)
+    end
     return true, "Claim mail prepared in mailbox for " .. poster .. "."
   end
   return false, "Mailbox fields unavailable."

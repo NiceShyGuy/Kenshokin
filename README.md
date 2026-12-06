@@ -46,7 +46,7 @@ For full functionality, the recommended dependencies are:
 
 | Tab | What it is for |
 |---|---|
-| Board | Search, sort, inspect all unique posters and last-seen zone/layer, right-click to track a target across layers, jump to **Map**, prepare claim mail (at an open mailbox, requires confirmed kill on current character), close out claimed rewards, and copy Discord text |
+| Board | Search, sort, inspect totaled Beri/gold and all unique posters (Ctrl+Left-click a listing to expand/collapse individual posters below it), right-click to track a target across layers, jump to **Map**, prepare claim mail (at an open mailbox, requires a confirmed kill on the current character), close out claimed rewards, and copy Discord text |
 | Leaders | Beri earned for Day, Week, Month, or All time, with peer sync and Discord export |
 | Blacklist | Posters blocked for verified rewards left unpaid |
 | Post | Create a new bounty with optional gold, silver, and copper reward |
@@ -77,7 +77,7 @@ An always-visible floating frame lists detected enemy players nearby. Player det
 ## Claiming rewards
 
 - Confirmed combat-log kills (`PARTY_KILL`) automatically award Beri to the hunter and keep rewarded bounties listed marked `[KILLED]`.
-- Pressing **Claim** requires a confirmed kill and an open mailbox (`MailFrame`), prefilling mail to the bounty poster.
+- Pressing **Claim** requires a confirmed kill and an open mailbox (MailFrame), prefilling claim mail for the poster (stepping through each unprepared poster on multi-poster targets, or targeting the selected poster when expanded).
 - When a matching `Kenshokin bounty <id>` payout mail from the poster arrives in your inbox, the bounty closes automatically; otherwise the hunter can click **Reward Claimed** to close it out.
 
 ## Claiming extra rewards

@@ -1,5 +1,11 @@
 # Change Log
 
+## 0.2.1
+
+- Fixed heatmap pin tooltips showing `0 Beri` and totaled Beri and gold rewards across all active posters on Bounty Board rows, selected detail text, and map pin tooltips.
+- Added `Ctrl+Left-click` on Bounty Board listings to expand or collapse all individual posters and their rewards directly below the target row.
+- Added multi-poster claiming support: killed/claimed bounties remain listed on the Board until paid or closed, **Claim** steps through each unprepared poster at the mailbox (or targets a selected expanded poster), **Reward Claimed** closes either the selected poster or all posters on the target, and Discord/kill-proof text includes all posters and totals.
+
 ## 0.2.0
 
 - Made the main Kenshokin window resizable (`920x560` to `1400x1000`) with a bottom-right resize grip.

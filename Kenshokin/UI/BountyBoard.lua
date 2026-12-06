@@ -6,7 +6,14 @@ local function visible(report, filters)
   filters = filters or {}
   local mode = filters.unverified or (ns.DB.Get() and ns.DB.Get().settings.unverified) or "grey"
   if mode == "hide" and not report.verified then return false end
-  if filters.state and filters.state ~= "any" and report.state ~= filters.state then return false end
+  if filters.state == "board" then
+    local isOwnClaim = (report.state == "claimed" or report.state == "dispute")
+      and ((ns.Payments and ns.Payments.HasConfirmedKill and ns.Payments.HasConfirmedKill(report.targetKey))
+        or (ns.Util and ns.Util.SameCharacter and ns.Util.SameCharacter(report.hunter, ns.Util.PlayerName())))
+    if report.state ~= "open" and not isOwnClaim then return false end
+  elseif filters.state and filters.state ~= "any" and report.state ~= filters.state then
+    return false
+  end
   if filters.origin and filters.origin ~= "any" and report.origin ~= filters.origin then return false end
   if filters.faction and filters.faction ~= "any" and report.faction ~= filters.faction then return false end
   if filters.reward == "gold" and (not report.reward or report.reward.kind ~= "gold") then return false end
