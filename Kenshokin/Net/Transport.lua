@@ -1,6 +1,6 @@
 local _, ns = ...
 
-ns.Transport = { queue = {}, seen = {}, peers = {}, recipients = {}, lastSent = 0, tokens = ns.Protocol.LIMITS.BURST }
+ns.Transport = { queue = {}, direct = {}, seen = {}, peers = {}, recipients = {}, roster = {}, offline = {}, lastSent = 0, tokens = ns.Protocol.LIMITS.BURST }
 local T = ns.Transport
 local LIMITS = ns.Protocol.LIMITS
 
@@ -43,6 +43,7 @@ local function ourChannel(channelName, baseName)
 end
 
 function T.Join()
+  if channelID() then return true end
   if InCombatLockdown and InCombatLockdown() then return false end
   if IsInInstance and IsInInstance() then return false end
   local join = JoinChannelByName or (C_ChatInfo and C_ChatInfo.JoinChannelByName)
@@ -81,14 +82,232 @@ function T.DiscoverGuild()
   end
 end
 
-function T.Send(kind, fields)
-  local message = ns.Protocol.Encode(kind, fields, ns.Util.FactionCode(), 255 - #T.MARK)
-  if not message or #T.queue >= LIMITS.MAX_OUTBOX then return false end
-  T.queue[#T.queue + 1] = message
+local URGENT_KINDS = {
+  BOUNTY = true, CLAIM = true, PAID = true, REMOVE = true, EXT_POST = true, SWAP_REQ = true, SWAP_DONE = true,
+}
+
+local function isOffline(key)
+  local at = key and T.offline and T.offline[key]
+  if not at then return false end
+  local now = GetTime and GetTime() or 0
+  if now - at < 300 then return true end
+  T.offline[key] = nil
+  return false
+end
+
+local function channelDisplayIndex()
+  if not GetNumDisplayChannels or not GetChannelDisplayInfo then return nil end
+  local count = tonumber((GetNumDisplayChannels())) or 0
+  local wanted = T.CHANNEL:lower()
+  for i = 1, count do
+    local name = GetChannelDisplayInfo(i)
+    if type(name) == "string" then
+      local clean = (name:match("^%d+%.%s*(.+)$") or name):lower()
+      if clean == wanted then return i end
+    end
+  end
+  return nil
+end
+
+local rosterPending, lastRosterAt = false, 0
+
+local function applyChannelRoster(idx, onDone)
+  local count = idx and tonumber((select(5, GetChannelDisplayInfo(idx)))) or 0
+  if count <= 0 or not (C_ChatInfo and C_ChatInfo.GetChannelRosterInfo) then
+    if type(onDone) == "function" then onDone(T.roster) end
+    return
+  end
+  local meKey = ns.Util.PlayerKey()
+  local fresh = {}
+  for r = 1, math.min(count, 500) do
+    local ok, name = pcall(C_ChatInfo.GetChannelRosterInfo, idx, r)
+    if ok and type(name) == "string" and not ns.Util.IsSecret(name) then
+      local safe = ns.Util.SafeName(name)
+      local key = safe and ns.Util.NameKey(safe)
+      if key and key ~= meKey then
+        fresh[key] = safe
+        T.AddRecipient(safe, false)
+      end
+    end
+  end
+  T.roster = fresh
+  if type(onDone) == "function" then onDone(fresh) end
+end
+
+function T.ReadRoster(onDone, force)
+  local now = GetTime and GetTime() or 0
+  if rosterPending then return false end
+  if not force and lastRosterAt > 0 and now - lastRosterAt < 15 then
+    if type(onDone) == "function" then onDone(T.roster) end
+    return true
+  end
+  local idx = channelDisplayIndex()
+  if not idx then return false end
+  local cf = _G.ChannelFrame
+  if cf and cf.IsShown and cf:IsShown() then return false end
+  lastRosterAt = now
+  if SetSelectedDisplayChannel then pcall(SetSelectedDisplayChannel, idx) end
+  if C_Timer and C_Timer.After then
+    rosterPending = true
+    C_Timer.After(2, function()
+      rosterPending = false
+      local cur = channelDisplayIndex() or idx
+      applyChannelRoster(cur, onDone)
+    end)
+  else
+    applyChannelRoster(idx, onDone)
+  end
   return true
 end
 
+local function peerTargets(limit)
+  local list, seenKeys = {}, {}
+  local meKey = ns.Util.PlayerKey()
+  local now = ns.Util.Now()
+  local db = ns.DB and ns.DB.Get and ns.DB.Get()
+  local candidates = {}
+  local added = {}
+  local function addCandidate(k, name, score)
+    if not k or k == meKey or added[k] or isOffline(k) or type(name) ~= "string" or name == "" then return end
+    added[k] = true
+    candidates[#candidates + 1] = { key = k, name = name, score = score or 0 }
+  end
+  for k, peer in pairs(type(db and db.peers) == "table" and db.peers or {}) do
+    if type(peer) == "table" and type(peer.name) == "string" then
+      local seenAt = tonumber(peer.presence or peer.seen) or 0
+      if now - seenAt <= 1800 then
+        local onlineBonus = (T.roster and T.roster[k]) and 1000000000 or 0
+        addCandidate(k, peer.name, seenAt + onlineBonus)
+      end
+    end
+  end
+  for k, name in pairs(T.roster or {}) do
+    addCandidate(k, name, 500000000)
+  end
+  for k, name in pairs(T.recipients or {}) do
+    addCandidate(k, name, 0)
+  end
+  table.sort(candidates, function(a, b) return (a.score or 0) > (b.score or 0) end)
+  for _, c in ipairs(candidates) do
+    if not seenKeys[c.key] then
+      seenKeys[c.key] = true
+      list[#list + 1] = c.name
+      if #list >= (limit or 20) then break end
+    end
+  end
+  return list
+end
+
+local function enqueueDirect(chatType, msg, target, priority)
+  if type(msg) ~= "string" or msg == "" then return false end
+  if chatType == "WHISPER" and target and isOffline(ns.Util.NameKey(target)) then return false end
+  T.direct = T.direct or {}
+  if #T.direct >= LIMITS.MAX_DIRECT then return false end
+  local item = { chatType = chatType, target = target, msg = msg }
+  if priority then table.insert(T.direct, 1, item) else T.direct[#T.direct + 1] = item end
+  return true
+end
+
+function T.FlushDirect()
+  local sendAddon = C_ChatInfo and C_ChatInfo.SendAddonMessage
+  if type(sendAddon) ~= "function" then return 0 end
+  T.direct = T.direct or {}
+  local sent = 0
+  while T.direct[1] and (T.tokens or 0) >= 1 do
+    local item = T.direct[1]
+    if item.chatType == "WHISPER" and item.target and isOffline(ns.Util.NameKey(item.target)) then
+      table.remove(T.direct, 1)
+    else
+      local ok, res = pcall(sendAddon, ns.Protocol.PREFIX, item.msg, item.chatType, item.target)
+      local cls = ok and T.Classify(res) or "rejected"
+      if cls == "throttled" then break end
+      table.remove(T.direct, 1)
+      if cls == "ok" then
+        T.tokens = math.max(0, (T.tokens or 1) - 1)
+        sent = sent + 1
+      end
+    end
+  end
+  return sent
+end
+
+function T.SendPacked(kind, records, target, priority)
+  local db = ns.DB and ns.DB.Get and ns.DB.Get()
+  if db and db.settings and db.settings.sync == false then return 0 end
+  if type(records) ~= "table" or #records == 0 then return 0 end
+  if target and ns.Util.SameCharacter(target, ns.Util.PlayerName()) then return 0 end
+  if target and isOffline(ns.Util.NameKey(target)) then return 0 end
+  local remaining = {}
+  for i, rec in ipairs(records) do remaining[i] = rec end
+  local faction = ns.Util.FactionCode()
+  local queued = 0
+  while #remaining > 0 do
+    local wire, used = ns.Protocol.Pack(kind, remaining, faction)
+    if not wire or not used or #used == 0 then
+      table.remove(remaining, 1)
+    else
+      local usedSet = {}
+      for _, idx in ipairs(used) do usedSet[idx] = true end
+      local nextRemaining = {}
+      for i, rec in ipairs(remaining) do
+        if not usedSet[i] then nextRemaining[#nextRemaining + 1] = rec end
+      end
+      remaining = nextRemaining
+      if target then
+        if enqueueDirect("WHISPER", wire, target, priority == true) then queued = queued + 1 end
+      else
+        if IsInGuild and IsInGuild() then enqueueDirect("GUILD", wire, nil, priority == true) end
+        if IsInGroup and IsInGroup() then
+          local groupType = (IsInRaid and IsInRaid()) and "RAID" or "PARTY"
+          enqueueDirect(groupType, wire, nil, priority == true)
+        end
+        queued = queued + 1
+      end
+    end
+  end
+  if queued > 0 then T.FlushDirect() end
+  return queued
+end
+
+function T.Send(kind, fields, target, silent, priority)
+  local db = ns.DB and ns.DB.Get and ns.DB.Get()
+  if db and db.settings and db.settings.sync == false then return false end
+  local urgent = priority == true or URGENT_KINDS[kind] == true
+  local queued = false
+  if not target then
+    local message = ns.Protocol.Encode(kind, fields, ns.Util.FactionCode(), 255 - #T.MARK)
+    if message and #T.queue < LIMITS.MAX_OUTBOX then
+      if urgent then table.insert(T.queue, 1, message) else T.queue[#T.queue + 1] = message end
+      queued = true
+    end
+  end
+  local wire = ns.Protocol.Encode(kind, fields, ns.Util.FactionCode())
+  if wire then
+    if target then
+      if not ns.Util.SameCharacter(target, ns.Util.PlayerName()) then
+        if enqueueDirect("WHISPER", wire, target, urgent) then queued = true end
+      end
+    else
+      if IsInGuild and IsInGuild() then
+        if enqueueDirect("GUILD", wire, nil, urgent) then queued = true end
+      end
+      if IsInGroup and IsInGroup() then
+        local groupType = (IsInRaid and IsInRaid()) and "RAID" or "PARTY"
+        if enqueueDirect(groupType, wire, nil, urgent) then queued = true end
+      end
+      if urgent or kind == "HELLO" then
+        for _, peerName in ipairs(peerTargets(20)) do
+          if enqueueDirect("WHISPER", wire, peerName, urgent) then queued = true end
+        end
+      end
+    end
+    T.FlushDirect()
+  end
+  return queued
+end
+
 function T.Flush()
+  T.FlushDirect()
   local say = SendChatMessage or (C_ChatInfo and C_ChatInfo.SendChatMessage)
   if type(say) ~= "function" then return 0 end
   local id = channelID()
@@ -134,9 +353,17 @@ function T.Init()
   if T.frame then return end
   T.frame = CreateFrame("Frame")
   T.frame:SetScript("OnUpdate", function(_, elapsed)
+    elapsed = elapsed or 0
+    T.tokens = math.min(LIMITS.BURST, (T.tokens or 0) + elapsed * LIMITS.PER_SECOND)
+    T.directTick = (T.directTick or 0) + elapsed
+    if T.directTick >= 0.5 then
+      T.directTick = 0
+      if T.direct and T.direct[1] then T.FlushDirect() end
+    end
     T.presence = (T.presence or 0) + elapsed
     if T.presence >= LIMITS.PRESENCE_EVERY then
       T.presence = 0
+      T.ReadRoster()
       if ns.Presence then ns.Presence.Tick() end
     end
   end)
@@ -181,7 +408,8 @@ local function handle(kind, fields, sender, distribution, faction, nested)
   if kind == "SCORE" then if ns.Beri then ns.Beri.ImportScore(fields, sender) end; return true, key end
   if kind == "SCORE_QUERY" then if ns.Beri then ns.Beri.PublishLeaderboard(sender) end; return true, key end
   if kind == "BOUNTY" then
-    ns.Bounties.ImportWire(fields, sender)
+    local inserted = ns.Bounties.ImportWire(fields, sender)
+    if inserted and ns.CatchUp and ns.CatchUp.OnReceive then ns.CatchUp.OnReceive() end
   elseif kind == "SIGHTING" then
     ns.Sightings.ImportWire(fields, sender)
   elseif kind == "CLAIM" and ns.Payments then
@@ -192,8 +420,11 @@ local function handle(kind, fields, sender, distribution, faction, nested)
     ns.Payments.ImportRemove(fields, sender)
   elseif kind == "HELLO" then
     T.Send("PRESENCE", { ns.Util.PlayerName(), ns.Util.Now() }, sender, true)
-    if ns.CatchUp then ns.CatchUp.Offer(sender, 0) end
-    T.Send("QUERY", { 0, 50 }, sender, true)
+    if ns.CatchUp and ns.CatchUp.OnHello then
+      ns.CatchUp.OnHello(sender)
+    elseif ns.CatchUp then
+      ns.CatchUp.Offer(sender, 0)
+    end
     T.Send("SCORE_QUERY", { ns.Util.Now() }, sender, true)
   elseif kind == "PRESENCE" then
     if ns.Presence and ns.Presence.Apply then ns.Presence.Apply(fields, sender)
@@ -201,10 +432,14 @@ local function handle(kind, fields, sender, distribution, faction, nested)
   elseif kind == "QUERY" then
     if ns.CatchUp then ns.CatchUp.Send(sender, tonumber(fields[1]) or 0) end
   elseif kind == "OFFER" then
-    local newest = tonumber(fields[2]) or 0
-    local localNewest = 0
-    for _, report in ipairs(ns.Bounties.List()) do localNewest = math.max(localNewest, report.created or 0) end
-    if newest > localNewest then T.Send("QUERY", { localNewest, 50 }, sender, true) end
+    if ns.CatchUp and ns.CatchUp.OnOffer then
+      ns.CatchUp.OnOffer(sender, tonumber(fields[1]) or 0, tonumber(fields[2]) or 0, tonumber(fields[3]) or 0)
+    else
+      local newest = tonumber(fields[2]) or 0
+      local localNewest = 0
+      for _, report in ipairs(ns.Bounties.List()) do localNewest = math.max(localNewest, report.created or 0) end
+      if newest > localNewest then T.Send("QUERY", { localNewest, 50 }, sender, true) end
+    end
   elseif kind == "DATA" then
     local innerKind, innerFields = ns.Protocol.Decode(fields[3])
     if innerKind == "BOUNTY" then ns.Bounties.ImportWire(innerFields, sender) end
@@ -257,15 +492,37 @@ end
 ns.Events.On("CHAT_MSG_CHANNEL", T.OnChannel)
 ns.Events.On("CHAT_MSG_ADDON", function(prefix, message, distribution, sender)
   if prefix ~= ns.Protocol.PREFIX or distribution == "CHANNEL" then return end
-  if type(message) ~= "string" or #message == 0 or #message > 255 or not message:match("^1[AH]A:") then return end
+  if ns.Util.IsSecret(message) or ns.Util.IsSecret(sender) then return end
+  if type(message) ~= "string" or #message == 0 or #message > 255 then return end
+  if type(sender) == "string" and ns.Util.SameCharacter(sender, ns.Util.PlayerName()) then return end
   if distribution ~= "CHANNEL" and distribution ~= "GUILD" and distribution ~= "PARTY" and distribution ~= "RAID" and distribution ~= "WHISPER" then return end
   local kind, _, faction, records = ns.Protocol.Decode(message)
-  if kind ~= "EXT_POST" or not records then return end
+  if not kind or not records then return end
   for _, fields in ipairs(records) do
     handle(kind, fields, sender or ns.Util.PlayerName(), distribution, faction, false)
   end
 end)
+ns.Events.On("CHAT_MSG_SYSTEM", function(message)
+  if ns.Util.IsSecret(message) or type(message) ~= "string" then return end
+  local missing = message:match("No player named '([^']+)'")
+  if not missing and type(_G.ERR_CHAT_PLAYER_NOT_FOUND_S) == "string" then
+    local pat = _G.ERR_CHAT_PLAYER_NOT_FOUND_S:gsub("([%(%)%.%%%+%-%*%?%[%]%^%$])", "%%%1"):gsub("%%%%s", "(.+)")
+    missing = message:match("^" .. pat .. "$")
+  end
+  if missing then
+    local key = ns.Util.NameKey(missing)
+    if key then T.offline[key] = GetTime and GetTime() or 0 end
+  end
+end)
 ns.Events.On("PLAYER_ENTERING_WORLD", function()
   T.Join()
-  T.Send("HELLO", { ns.Util.PlayerName(), ns.Util.Now() })
+  if not channelID() and C_Timer and C_Timer.After then
+    C_Timer.After(2, T.Join)
+    C_Timer.After(5, T.Join)
+  end
+  if ns.CatchUp and ns.CatchUp.OnEnteringWorld then
+    ns.CatchUp.OnEnteringWorld()
+  else
+    T.Send("HELLO", { ns.Util.PlayerName(), ns.Util.Now() })
+  end
 end)

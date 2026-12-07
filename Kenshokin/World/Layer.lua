@@ -175,7 +175,6 @@ function L.NoteLayer(id, zone, source, sender, ts)
   if (source == "local" or source == "layerswap") and ns.Transport and ns.Transport.Send then
     local mapID = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player") or 0
     ns.Transport.Send("LAYER", { clean, tonumber(mapID) or 0, z, t })
-    if ns.Transport.Flush then ns.Transport.Flush() end
   end
   return entry
 end
@@ -279,7 +278,6 @@ function L.BroadcastCurrent(force)
   lastBroadcastID, lastBroadcastZone, lastBroadcastAt = id, z, now
   local mapID = C_Map and C_Map.GetBestMapForUnit and select(2, pcall(C_Map.GetBestMapForUnit, "player")) or 0
   ns.Transport.Send("LAYER", { id, tonumber(mapID) or 0, z or "-", ns.Util.Now() })
-  if changed then ns.Transport.Flush() end
   return true
 end
 

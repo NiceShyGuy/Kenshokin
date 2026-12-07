@@ -21,14 +21,15 @@ local listMode = 1
 local statsMode = 1
 
 local live = {}
-local frame, titleText, warnBanner, statsBtn, clearBtn, closeBtn, prevBtn, nextBtn
-local listScroll, listChild, explicitHeight
+local frame, titleText, statsBtn, clearBtn, closeBtn, prevBtn, nextBtn
+local listScroll, listChild
 local arrowFrame, arrowRing, arrowTex, arrowLabel
 local testTracker = false
 local statsFrame, statsScroll, statsChild, statsSearch, statsRows, statsSort, statsAsc = nil, nil, nil, nil, {}, "lastSeen", false
 local statsTitle, statsPrevBtn, statsNextBtn
 local rows = {}
-local lastTargetingName, lastLossAt = nil, 0
+local lastLossAt, lastCombatAt, lastHKs = 0, 0, nil
+local recentWins, recentEngaged = {}, {}
 local atan2 = math.atan2 or function(y, x)
   if x > 0 then return math.atan(y / x) end
   if x < 0 then return math.atan(y / x) + (y >= 0 and math.pi or -math.pi) end
@@ -47,7 +48,7 @@ local function skin(f, bg, border)
   f:SetBackdropBorderColor(border[1], border[2], border[3], border[4])
 end
 
-local BG_TARGETING = { 0.36, 0.08, 0.08, 0.95 }
+local BG_TARGETING = { 0.55, 0.06, 0.06, 0.96 }
 local BG_BOUNTY_KOS = { 0.22, 0.16, 0.05, 0.95 }
 local BG_IGNORED = { 0.10, 0.10, 0.11, 0.92 }
 local BG_DEFAULT = { 0.08, 0.09, 0.12, 0.90 }
@@ -135,15 +136,6 @@ local function targetMacro(fullName)
     "/targetexact [noexists] " .. first,
     "/target [noexists] " .. name,
   }, "\n")
-end
-
--- Finds recent enemies targeting the player from scanned unit tokens.
-local function recentTargeter()
-  local now = ns.Util.Now()
-  for _, entry in pairs(live) do
-    if entry.targetingMe and now - (entry.lastSeen or 0) <= LIVE_TTL then return true end
-  end
-  return false
 end
 
 local function platesShown()
@@ -240,7 +232,6 @@ function N.ToggleIgnore(name)
   end
   db.ignored[key] = { name = name, at = ns.Util.Now() }
   if live[key] then live[key] = nil end
-  if lastTargetingName == name then lastTargetingName = nil; if warnBanner then warnBanner:Hide() end end
   if ns.Util.Print then ns.Util.Print("Ignoring " .. name .. ".") end
   if frame and frame.IsShown and frame:IsShown() and N.Refresh then N.Refresh() end
   return true
@@ -379,8 +370,11 @@ local function getClassColor(cls)
   if not cls then return nil end
   local cc = _G.RAID_CLASS_COLORS and _G.RAID_CLASS_COLORS[cls]
   if cc then return cc end
+  local upper = tostring(cls):upper():gsub("%s+", "")
+  cc = _G.RAID_CLASS_COLORS and _G.RAID_CLASS_COLORS[upper]
+  if cc then return cc end
   if C_ClassColor and C_ClassColor.GetClassColor then
-    return C_ClassColor.GetClassColor(cls)
+    return C_ClassColor.GetClassColor(cls) or C_ClassColor.GetClassColor(upper)
   end
   return nil
 end
@@ -414,6 +408,27 @@ local function updateTargetArrow()
   arrowTex:SetRotation(bearing)
 end
 
+local guidNames, guidCount = {}, 0
+
+local function rememberGUID(guid, key, name)
+  if ns.Util.IsSecret(guid) or type(guid) ~= "string" or not key or not name then return end
+  if not guidNames[guid] then
+    if guidCount >= 500 then guidNames, guidCount = {}, 0 end
+    guidCount = guidCount + 1
+  end
+  guidNames[guid] = { key = key, name = name }
+end
+
+function N.NameForGUID(guid)
+  if ns.Util.IsSecret(guid) or type(guid) ~= "string" then return nil end
+  local known = guidNames[guid]
+  if known and known.name then return known.name end
+  for _, entry in pairs(live) do
+    if entry.guid == guid and entry.name then return entry.name end
+  end
+  return nil
+end
+
 local function storeSighting(info, winDelta, lossDelta)
   local db = ns.DB and ns.DB.Get and ns.DB.Get()
   if not db then return end
@@ -422,6 +437,7 @@ local function storeSighting(info, winDelta, lossDelta)
   db.enemySightings[info.key] = {
     key = info.key,
     name = info.name or prev.name,
+    guid = info.guid or prev.guid,
     class = info.class or prev.class,
     level = info.level or prev.level,
     zone = info.zone or prev.zone,
@@ -919,12 +935,190 @@ local function queueStatsRefresh()
 end
 
 local function dropLive(key)
-  local entry = live[key]
   live[key] = nil
-  if entry and entry.name == lastTargetingName then
-    lastTargetingName = nil
-    if warnBanner then warnBanner:Hide() end
+end
+
+local function unitDead(unit)
+  if not unit or not UnitExists or not UnitExists(unit) then return false end
+  local dead = UnitIsDead and UnitIsDead(unit)
+  if ns.Util.IsSecret(dead) or dead ~= true then return false end
+  if UnitIsFeignDeath then
+    local feigning = UnitIsFeignDeath(unit)
+    if not ns.Util.IsSecret(feigning) and feigning == true then return false end
   end
+  return true
+end
+
+local function isKnownEnemy(key)
+  if not key then return false end
+  if live[key] or isBountyTarget(key) then return true end
+  local db = ns.DB and ns.DB.Get and ns.DB.Get()
+  if not db then return false end
+  if type(db.enemySightings) == "table" and db.enemySightings[key] then return true end
+  if type(db.targets) == "table" and db.targets[key] then return true end
+  return false
+end
+
+local function resolveEnemyName(rawName)
+  local safe = ns.Util.SafeName(rawName)
+  local key = safe and ns.Util.NameKey(safe)
+  if not key then return nil, nil end
+  if isKnownEnemy(key) then
+    local entry = live[key]
+    local db = ns.DB and ns.DB.Get and ns.DB.Get()
+    local rec = db and type(db.enemySightings) == "table" and db.enemySightings[key]
+    local target = db and type(db.targets) == "table" and db.targets[key]
+    return key, (entry and entry.name) or (rec and rec.name) or (target and target.name) or safe
+  end
+  if not key:find(" ", 1, true) then
+    local prefix = key .. " "
+    local matchKey, matchName, ambiguous = nil, nil, false
+    local function scan(tbl, nameField)
+      if ambiguous or type(tbl) ~= "table" then return end
+      for k, v in pairs(tbl) do
+        local tk = (type(v) == "table" and v.targetKey) or k
+        if type(tk) == "string" and tk:sub(1, #prefix) == prefix then
+          if matchKey and matchKey ~= tk then ambiguous = true; return end
+          matchKey = tk
+          matchName = (type(v) == "table" and (v[nameField] or v.name or v.target)) or tk
+        end
+      end
+    end
+    scan(live, "name")
+    local db = ns.DB and ns.DB.Get and ns.DB.Get()
+    if type(db) == "table" then
+      scan(db.enemySightings, "name")
+      scan(db.targets, "name")
+      scan(db.reports, "target")
+    end
+    if matchKey and not ambiguous then
+      return matchKey, ns.Util.SafeName(matchName) or safe
+    end
+  end
+  return nil, nil
+end
+
+function N.RecordWin(key, fullName, info)
+  if not key then return false end
+  local now = ns.Util.Now()
+  if recentWins[key] and now - recentWins[key] < 10 then return false end
+  recentWins[key] = now
+  local db = ns.DB and ns.DB.Get and ns.DB.Get()
+  local prev = db and type(db.enemySightings) == "table" and db.enemySightings[key]
+  local entry = info or live[key]
+  local name = (entry and entry.name) or fullName or (prev and prev.name) or key
+  local guid = (entry and entry.guid) or (prev and prev.guid)
+  storeSighting({
+    key = key,
+    name = name,
+    guid = guid,
+    class = entry and entry.class,
+    level = entry and entry.level,
+    zone = entry and entry.zone,
+    x = entry and entry.x,
+    y = entry and entry.y,
+    lastSeen = now,
+  }, 1, 0)
+  if ns.Targets and ns.Targets.Get then
+    local target = ns.Targets.Get(key)
+    if target then
+      target.kills = (tonumber(target.kills) or 0) + 1
+      target.lastSeen = now
+    end
+  end
+  if ns.Payments and ns.Payments.RecordKill then
+    ns.Payments.RecordKill(key, ns.Util.PlayerName())
+  end
+  queueRefresh()
+  queueStatsRefresh()
+  return true
+end
+
+local function pickDeadEngagedEnemy()
+  if UnitExists and UnitExists("target") and UnitIsPlayer and UnitIsPlayer("target")
+      and UnitIsEnemy and UnitIsEnemy("player", "target") and unitDead("target") then
+    local name = ns.Util.FullUnitName("target")
+    local key = name and ns.Util.NameKey(name)
+    if key then return key, name, live[key] end
+  end
+  local now = ns.Util.Now()
+  local matchKey, matchEntry
+  for k, entry in pairs(live) do
+    local engaged = recentEngaged[k] and now - recentEngaged[k] <= 20
+    local dead = (entry.plateUnit and unitDead(entry.plateUnit)) or (entry.unit and unitDead(entry.unit))
+    if engaged and dead then
+      if matchKey and matchKey ~= k then return nil end
+      matchKey, matchEntry = k, entry
+    end
+  end
+  if matchKey then return matchKey, matchEntry.name, matchEntry end
+  return nil
+end
+
+function N.OnSecretPartyKill()
+  local key, name, entry = pickDeadEngagedEnemy()
+  if key then return N.RecordWin(key, name, entry) end
+  return false
+end
+
+function N.OnUnitDied(guid)
+  if ns.Util.IsSecret(guid) or type(guid) ~= "string" then return false end
+  local key, fullName = ns.Util.KeyFromGUID(guid)
+  if not key or not isKnownEnemy(key) then return false end
+  local now = ns.Util.Now()
+  local inCombat = UnitAffectingCombat and UnitAffectingCombat("player")
+  local recentlyInCombat = (not ns.Util.IsSecret(inCombat) and inCombat == true) or (now - lastCombatAt <= 10)
+  local engaged = recentEngaged[key] and now - recentEngaged[key] <= 20
+  local targeting = live[key] and live[key].targetingMe
+  if recentlyInCombat and (engaged or targeting) then
+    return N.RecordWin(key, fullName)
+  end
+  return false
+end
+
+function N.OnCombatMessage(event, msg)
+  if ns.Util.IsSecret(msg) or type(msg) ~= "string" then return false end
+  if event == "CHAT_MSG_COMBAT_HONOR_GAIN" then
+    local victim = msg:match("^(.-)%s+dies,")
+    if not victim then return false end
+    local key, fullName = resolveEnemyName(victim)
+    if key then return N.RecordWin(key, fullName) end
+    return false
+  elseif event == "CHAT_MSG_COMBAT_HOSTILE_DEATH" then
+    local victim, killer = msg:match("^(.+)%s+is slain by%s+(.+)[!%.]?$")
+    if not victim then victim = msg:match("^(.+)%s+dies[!%.]?$") end
+    if not victim then return false end
+    local key, fullName = resolveEnemyName(victim)
+    if not key then return false end
+    local meName = ns.Util.PlayerName()
+    local mine = killer and meName and ns.Util.SameCharacter(killer, meName)
+    local now = ns.Util.Now()
+    local engaged = recentEngaged[key] and now - recentEngaged[key] <= 20
+    local inCombat = UnitAffectingCombat and UnitAffectingCombat("player")
+    local recentlyInCombat = (not ns.Util.IsSecret(inCombat) and inCombat == true) or (now - lastCombatAt <= 10)
+    if mine or (engaged and recentlyInCombat) then
+      return N.RecordWin(key, fullName)
+    end
+  end
+  return false
+end
+
+function N.OnPvPKillCredit()
+  if not GetPVPLifetimeStats then return false end
+  local ok, hk = pcall(GetPVPLifetimeStats)
+  if not ok or ns.Util.IsSecret(hk) or type(hk) ~= "number" then return false end
+  if lastHKs == nil then
+    lastHKs = hk
+    return false
+  end
+  if hk <= lastHKs then
+    lastHKs = hk
+    return false
+  end
+  lastHKs = hk
+  local key, name, entry = pickDeadEngagedEnemy()
+  if key then return N.RecordWin(key, name, entry) end
+  return false
 end
 
 local function scanUnit(unit, source)
@@ -940,6 +1134,9 @@ local function scanUnit(unit, source)
   end
   source = source or "target"
   local now = ns.Util.Now()
+  local guid = UnitGUID and UnitGUID(unit)
+  if ns.Util.IsSecret(guid) or type(guid) ~= "string" then guid = nil end
+  if guid then rememberGUID(guid, key, name) end
   local class
   if UnitClass then _, class = UnitClass(unit) end
   local level = UnitLevel and tonumber(UnitLevel(unit)) or 0
@@ -960,10 +1157,22 @@ local function scanUnit(unit, source)
   end
   local isTargeting = UnitIsUnit and UnitIsUnit(unit .. "target", "player")
   local targetingMe = not ns.Util.IsSecret(isTargeting) and isTargeting == true
+  local inCombat = UnitAffectingCombat and UnitAffectingCombat("player")
+  if not ns.Util.IsSecret(inCombat) and inCombat == true then
+    lastCombatAt = now
+    local unitCombat = UnitAffectingCombat(unit)
+    local isTarget = UnitIsUnit and UnitIsUnit("target", unit)
+    if targetingMe or (not ns.Util.IsSecret(isTarget) and isTarget == true) or (not ns.Util.IsSecret(unitCombat) and unitCombat == true) then
+      recentEngaged[key] = now
+    end
+  elseif targetingMe then
+    recentEngaged[key] = now
+  end
 
   local prev = live[key]
   local entry = prev or { key = key, sources = {}, storedAt = 0, iconAt = 0 }
   entry.name, entry.class, entry.zone = name, class, zone
+  entry.guid = guid or entry.guid
   entry.x, entry.y = px or entry.x, py or entry.y
   entry.level = level > 0 and level or nil
   entry.lastSeen, entry.targetingMe, entry.unit = now, targetingMe, unit
@@ -975,7 +1184,7 @@ local function scanUnit(unit, source)
 
   local isBounty = isBountyTarget(key) == true
   entry.bounty = isBounty
-  if not prev or now - (entry.storedAt or 0) >= 30 then
+  if not prev or (guid and prev.guid ~= guid) or now - (entry.storedAt or 0) >= 30 then
     storeSighting(entry)
     entry.storedAt = now
   end
@@ -1000,14 +1209,6 @@ local function scanUnit(unit, source)
       if not playedSound then playRaidWarning() end
       queueRefresh()
     end
-    lastTargetingName = name
-    if warnBanner then
-      warnBanner:SetText("TARGETING YOU: " .. name)
-      warnBanner:Show()
-    end
-  elseif lastTargetingName == name then
-    lastTargetingName = nil
-    if warnBanner then warnBanner:Hide() end
   end
   if prev and (prev.targetingMe ~= targetingMe or prev.class ~= class or prev.level ~= entry.level or prev.bounty ~= isBounty) then
     queueRefresh()
@@ -1077,17 +1278,13 @@ function N.Refresh()
   else
     list = itemsForMode(modeKey)
   end
-  if not recentTargeter() then
-    if warnBanner then warnBanner:Hide() end
-    lastTargetingName = nil
-  end
   titleText:SetText(string.format("%s (%d)", LIST_LABELS[listMode] or "Nearby", #list))
 
   -- Secure rows: their macro can only be rewritten out of combat, so the list keeps the
   -- names it had when combat started (as Spy does) rather than show a row that targets
   -- someone else.
   if not (InCombatLockdown and InCombatLockdown()) then
-    local maxRows = math.min(#list, 12)
+    local maxRows = math.min(#list, 50)
     for i = 1, maxRows do
       local item = list[i]
       local r = rows[i]
@@ -1182,20 +1379,24 @@ function N.Refresh()
       r:Show()
     end
     for i = maxRows + 1, #rows do rows[i]:Hide() end
-    if listChild then listChild:SetHeight(math.max(1, maxRows * 18)) end
+    local childH = math.max(1, maxRows > 0 and (maxRows * 18 - 2) or 1)
+    if listChild then listChild:SetHeight(childH) end
     if listScroll then
-      local bottomPad = warnBanner:IsShown() and 16 or 4
-      listScroll:SetPoint("BOTTOMRIGHT", -4, bottomPad)
+      listScroll:SetPoint("BOTTOMRIGHT", -4, 4)
     end
-    if not explicitHeight or explicitHeight <= 24 then
-      local left, top = frame:GetLeft(), frame:GetTop()
-      if left and top then
-        frame:ClearAllPoints()
-        frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
-      end
-      local visibleRows = math.min(maxRows, 9)
-      local contentH = 22 + visibleRows * 18 + (warnBanner:IsShown() and 14 or 0)
-      frame:SetHeight(math.max(22, contentH))
+    local left, top = frame:GetLeft(), frame:GetTop()
+    if left and top then
+      frame:ClearAllPoints()
+      frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
+    end
+    local visibleRows = math.min(maxRows, 9)
+    local contentH = visibleRows > 0 and (24 + visibleRows * 18) or 22
+    frame:SetHeight(math.max(22, contentH))
+    if listScroll and listScroll.GetVerticalScroll and listScroll.SetVerticalScroll then
+      local scrollH = math.max(0, contentH - 26)
+      local maxScroll = math.max(0, childH - scrollH)
+      local cur = listScroll:GetVerticalScroll() or 0
+      if cur > maxScroll then listScroll:SetVerticalScroll(maxScroll) end
     end
   end
   if statsFrame and statsFrame:IsShown() then queueStatsRefresh() end
@@ -1249,24 +1450,17 @@ function N.ClearList(modeKey)
   refreshStats()
 end
 
-local function savePos(saveHeight)
+local function savePos()
   local db = ns.DB and ns.DB.Get and ns.DB.Get()
   if not db or not frame then return end
+  if InCombatLockdown and InCombatLockdown() then
+    frame.pendingSavePos = true
+    return
+  end
   local left, top = frame:GetLeft(), frame:GetTop()
   if left and top then
     db.settings = db.settings or {}
-    local prevH = db.settings.nearbyPos and db.settings.nearbyPos.height
-    if saveHeight then
-      local h = math.max(22, frame:GetHeight() or 22)
-      if h <= 24 then
-        explicitHeight = nil
-        prevH = nil
-      else
-        explicitHeight = h
-        prevH = h
-      end
-    end
-    db.settings.nearbyPos = { left = left, top = top, width = math.max(188, frame:GetWidth() or 188), height = prevH }
+    db.settings.nearbyPos = { left = left, top = top, width = math.max(188, frame:GetWidth() or 188) }
     frame:ClearAllPoints()
     frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
   end
@@ -1277,8 +1471,8 @@ local function restorePos()
   local pos = db and db.settings and db.settings.nearbyPos
   frame:ClearAllPoints()
   local w = (type(pos) == "table" and type(pos.width) == "number") and math.max(188, pos.width) or 188
-  explicitHeight = (type(pos) == "table" and type(pos.height) == "number") and math.max(22, pos.height) or nil
-  frame:SetSize(w, explicitHeight or 22)
+  if type(pos) == "table" and pos.height ~= nil then pos.height = nil end
+  frame:SetSize(w, 22)
   if type(pos) == "table" and type(pos.left) == "number" and type(pos.top) == "number" then
     frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", pos.left, pos.top)
   else
@@ -1312,6 +1506,10 @@ function N.Init()
     if not (InCombatLockdown and InCombatLockdown()) then self:StartMoving() end
   end)
   frame:SetScript("OnDragStop", function(self)
+    if InCombatLockdown and InCombatLockdown() then
+      frame.pendingSavePos = true
+      return
+    end
     self:StopMovingOrSizing()
     savePos()
   end)
@@ -1340,12 +1538,6 @@ function N.Init()
   prevBtn = iconButton(frame, "Interface\\Buttons\\UI-SpellbookIcon-PrevPage-Up", "Previous list",
     "Cycle to the previous list: Nearby, Last Hour, Ignore or KOS.", function() N.PrevList() end, -90, nil, 18)
   titleText:SetPoint("RIGHT", prevBtn, "LEFT", -4, 0)
-
-  warnBanner = ns.Theme.Font(frame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall"), 10)
-  warnBanner:SetPoint("BOTTOMLEFT", 6, 3)
-  warnBanner:SetPoint("BOTTOMRIGHT", -6, 3)
-  warnBanner:SetTextColor(1, 0.25, 0.25)
-  warnBanner:Hide()
 
   listScroll = CreateFrame("ScrollFrame", nil, frame)
   listScroll:SetPoint("TOPLEFT", 4, -22)
@@ -1428,12 +1620,16 @@ function N.Init()
   resizeBtn:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
   resizeBtn:SetScript("OnMouseDown", function(_, button)
     if button == "LeftButton" and not (InCombatLockdown and InCombatLockdown()) then
-      frame:StartSizing("BOTTOMRIGHT")
+      frame:StartSizing("RIGHT")
     end
   end)
   resizeBtn:SetScript("OnMouseUp", function()
+    if InCombatLockdown and InCombatLockdown() then
+      frame.pendingSavePos = true
+      return
+    end
     frame:StopMovingOrSizing()
-    savePos(true)
+    savePos()
   end)
 
   function N.SetTestTracker(enabled)
@@ -1445,22 +1641,33 @@ function N.Init()
   end
 
   local watcher = CreateFrame("Frame")
-  for _, ev in ipairs({ "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "PLAYER_TARGET_CHANGED", "UPDATE_MOUSEOVER_UNIT", "UNIT_TARGET", "PLAYER_DEAD", "PLAYER_REGEN_ENABLED" }) do
+  for _, ev in ipairs({ "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "PLAYER_TARGET_CHANGED", "UPDATE_MOUSEOVER_UNIT", "UNIT_TARGET", "PLAYER_DEAD", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_ENTERING_WORLD" }) do
     watcher:RegisterEvent(ev)
   end
   pcall(watcher.RegisterEvent, watcher, "PARTY_KILL")
+  if GetPVPLifetimeStats then
+    local okHK, hk = pcall(GetPVPLifetimeStats)
+    if okHK and not ns.Util.IsSecret(hk) and type(hk) == "number" then lastHKs = hk end
+  end
   watcher:SetScript("OnEvent", function(_, event, a, b)
     if event == "NAME_PLATE_UNIT_ADDED" then scanUnit(a, "plate")
     elseif event == "NAME_PLATE_UNIT_REMOVED" then onPlateRemoved(a)
     elseif event == "PLAYER_TARGET_CHANGED" then scanUnit("target", "target")
     elseif event == "UPDATE_MOUSEOVER_UNIT" then scanUnit("mouseover", "mouseover")
+    elseif event == "PLAYER_ENTERING_WORLD" then
+      if GetPVPLifetimeStats then
+        local okHK, hk = pcall(GetPVPLifetimeStats)
+        if okHK and not ns.Util.IsSecret(hk) and type(hk) == "number" then lastHKs = hk end
+      end
+    elseif event == "PLAYER_REGEN_DISABLED" then
+      lastCombatAt = ns.Util.Now()
     elseif event == "PARTY_KILL" then
       if ns.Util.IsSecret(a) or ns.Util.IsSecret(b) then return end
       local me = UnitGUID and UnitGUID("player")
       local pet = UnitGUID and UnitGUID("pet")
       if me and (a == me or (pet and a == pet)) and b then
         local key, fullName = ns.Util.KeyFromGUID(b)
-        if key then storeSighting({ key = key, name = fullName or key, lastSeen = ns.Util.Now() }, 1, 0); N.Refresh() end
+        if key then N.RecordWin(key, fullName) end
       elseif me and b == me and a then
         local key, fullName = ns.Util.KeyFromGUID(a)
         if key then lastLossAt = ns.Util.Now(); storeSighting({ key = key, name = fullName or key, lastSeen = lastLossAt }, 0, 1); N.Refresh() end
@@ -1477,6 +1684,13 @@ function N.Init()
         N.Refresh()
       end
     elseif event == "PLAYER_REGEN_ENABLED" then
+      lastCombatAt = ns.Util.Now()
+      if frame.pendingSavePos then
+        frame.pendingSavePos = nil
+        frame.pendingSaveHeight = nil
+        pcall(frame.StopMovingOrSizing, frame)
+        savePos()
+      end
       if frame.pendingEnabled ~= nil then
         local on = frame.pendingEnabled
         frame.pendingEnabled = nil

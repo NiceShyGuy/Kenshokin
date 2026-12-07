@@ -201,14 +201,9 @@ local function queueProofShot(hunter, victimName, reports)
   nextProofShot()
 end
 
-function P.OnPartyKill(attackerGUID, victimGUID)
-  if ns.Util.IsSecret(attackerGUID) or ns.Util.IsSecret(victimGUID) then return false end
-  local hunter = hunterFromAttacker(attackerGUID)
-  local key = select(1, ns.Util.KeyFromGUID(victimGUID))
-  if not key and UnitGUID and UnitGUID("target") == victimGUID then
-    key = ns.Util.NameKey(ns.Util.FullUnitName("target"))
-  end
-  if not hunter or not key then return false end
+function P.RecordKill(key, hunter)
+  if not key then return false end
+  hunter = ns.Util.SafeName(hunter) or ns.Util.PlayerName()
   local now = ns.Util.Now()
   P.recentKills = P.recentKills or {}
   if P.recentKills[key] and now - P.recentKills[key] < 10 then return false end
@@ -241,6 +236,17 @@ function P.OnPartyKill(attackerGUID, victimGUID)
     end
   end
   return settled
+end
+
+function P.OnPartyKill(attackerGUID, victimGUID)
+  if ns.Util.IsSecret(attackerGUID) or ns.Util.IsSecret(victimGUID) then return false end
+  local hunter = hunterFromAttacker(attackerGUID)
+  local key = select(1, ns.Util.KeyFromGUID(victimGUID))
+  if not key and UnitGUID and UnitGUID("target") == victimGUID then
+    key = ns.Util.NameKey(ns.Util.FullUnitName("target"))
+  end
+  if not hunter or not key then return false end
+  return P.RecordKill(key, hunter)
 end
 
 function P.HasConfirmedKill(targetKey)

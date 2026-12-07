@@ -120,9 +120,10 @@ end
 
 local function bountyFields(report)
   local reward = report.reward or {}
+  local note = (type(report.note) == "string" and report.note:match("%S")) and report.note or "-"
   return {
     report.originRef, report.target, report.poster or "Unknown", reward.kind, reward.amount or 0,
-    report.note or "", report.created, report.expires, report.verified and "1" or "0",
+    note, report.created, report.expires, report.verified and "1" or "0",
     reward.itemID or 0, reward.count or 0, report.sourceExpires or 0,
   }
 end
@@ -169,7 +170,7 @@ function B.Post(target, reward, note, origin, originRef, verified, duration)
       end
     end
   end
-  if ns.Transport then ns.Transport.Send("BOUNTY", bountyFields(saved)) end
+  if ns.Transport then ns.Transport.Send("BOUNTY", bountyFields(saved), nil, nil, true) end
   if ns.Sightings and ns.Sightings.PushTarget then ns.Sightings.PushTarget(saved.targetKey) end
   return saved
 end
@@ -197,11 +198,13 @@ function B.ImportWire(fields, sender)
   local reward = { kind = kind, amount = amount, itemID = itemID > 0 and itemID or nil, count = count > 0 and count or nil }
   if kind == "item" and not validReward(reward) then return false end
   local ref = fields[1]
+  local db = ns.DB.Get()
+  if db and type(db.closed) == "table" and db.closed["kenshokin:" .. ref] then return false end
   local report = {
     id = "kenshokin:" .. ref, origin = "kenshokin", originRef = ref,
     canonical = ns.Util.NameKey(poster) .. ":" .. ns.Util.NameKey(target) .. ":" .. created,
     target = target, targetKey = ns.Util.NameKey(target), poster = poster, posterKey = ns.Util.NameKey(poster),
-    reward = validReward(reward), note = ns.Util.Sanitize(fields[6], 60), created = created, expires = expires,
+    reward = validReward(reward), note = fields[6] == "-" and "" or ns.Util.Sanitize(fields[6], 60), created = created, expires = expires,
     sourceExpires = (tonumber(fields[12]) or 0) > 0 and tonumber(fields[12]) or nil,
     state = "open", verified = false, passive = true, sourceSender = sender,
     beriEventID = "kenshokin:" .. ref,
@@ -275,6 +278,10 @@ function B.Delete(reportID)
   local report = db and db.reports[reportID]
   if not report then return false end
   local key = report.targetKey
+  if report.origin == "kenshokin" then
+    db.closed = db.closed or {}
+    db.closed[reportID] = math.max(tonumber(report.expires) or 0, ns.Util.Now() + 7 * DAY)
+  end
   db.reports[reportID] = nil
   invalidateActive()
   recalc(key)
@@ -348,6 +355,11 @@ function B.Sweep()
     for key in pairs(dirtyKeys) do recalc(key) end
     ns.Events.Emit("BOUNTY_CHANGED")
   end
+  if type(db.closed) == "table" then
+    for id, exp in pairs(db.closed) do
+      if (tonumber(exp) or 0) <= now then db.closed[id] = nil end
+    end
+  end
 end
 
 function B.SetState(reportID, state, actor)
@@ -382,6 +394,10 @@ function B.SetState(reportID, state, actor)
     return false
   end
   report.state, report.updated = state, now
+  if report.origin == "kenshokin" and (state == "paid" or state == "void" or state == "declined") then
+    db.closed = db.closed or {}
+    db.closed[reportID] = math.max(tonumber(report.expires) or 0, now + 7 * DAY)
+  end
   invalidateActive()
   recalc(report.targetKey)
   ns.Events.Emit("BOUNTY_CHANGED", report)

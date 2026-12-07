@@ -1,5 +1,12 @@
 # Change Log
 
+## 0.2.2
+
+- Removed the `TARGETING YOU` overlay banner behind the Nearby window; Nearby rows targeting you now use a red background with the enemy's class-colored name.
+- Fixed WoW Forever multi-word enemy kill attribution (`PARTY_KILL`, `UNIT_DIED`, honor/hostile-death fallbacks, and GUID/surname matching) so winning a battle records the win in Enemy Statistics, auto-claims Beri, and marks Bounty Board entries `[KILLED]`.
+- Fixed `KenshokinNet` bounty broadcasting and login/reload catch-up sync: empty notes no longer drop wire encoding, clicking **Post Bounty** / **Reward Claimed** / tabs immediately flushes high-priority messages, `KenshokinNet` channel roster discovery + digest-based packed `CatchUp` pushes past active bounties and pulls missed bounties whenever any Kenshokin user reloads/relogs/relaunches, and closed-bounty tombstones prevent resurrected claims; also guarded Nearby drag/resize against combat lockdown (`ADDON_ACTION_BLOCKED`).
+- Fixed Nearby frame sizing so the resize grip adjusts width only while height dynamically grows/shrinks up to 9 players (with mouse-wheel scrolling up to 50 detected players when more than 9 are nearby).
+
 ## 0.2.1
 
 - Fixed heatmap pin tooltips showing `0 Beri` and totaled Beri and gold rewards across all active posters on Bounty Board rows, selected detail text, and map pin tooltips.

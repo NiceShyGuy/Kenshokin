@@ -194,7 +194,12 @@ for i, name in ipairs(tabDefs) do
   b.bar:SetPoint("BOTTOMRIGHT", -2, 1)
   b.bar:SetColorTexture(C.gold[1], C.gold[2], C.gold[3], 1)
   b.bar:Hide()
-  b:SetScript("OnClick", function() M.ShowTab(i) end)
+  b:SetScript("OnClick", function()
+    if ns.Transport and ns.Transport.queue and ns.Transport.queue[1] and ns.Transport.Flush then
+      ns.Transport.Flush()
+    end
+    M.ShowTab(i)
+  end)
   tabButtons[i] = b
 
   local p = CreateFrame("Frame", nil, frame)
@@ -378,6 +383,7 @@ local closeClaimBtn = makeBtn(detailCard, "Reward Claimed", 120, 26, function()
   if not selectedReport or not ns.Payments or not ns.Payments.ConfirmReceived then return end
   if selectedSingleReport or not selectedEntry or not selectedEntry.reports or #selectedEntry.reports <= 1 then
     if ns.Payments.ConfirmReceived(selectedReport.id) then
+      if ns.Transport and ns.Transport.Flush then ns.Transport.Flush() end
       print("Kenshokin: bounty closed out as reward claimed.")
       selectedReport = nil
       selectedEntry = nil
@@ -392,6 +398,7 @@ local closeClaimBtn = makeBtn(detailCard, "Reward Claimed", 120, 26, function()
       if ns.Payments.ConfirmReceived(rep.id) then closed = closed + 1 end
     end
     if closed > 0 then
+      if ns.Transport and ns.Transport.Flush then ns.Transport.Flush() end
       print(string.format("Kenshokin: %d bounty post%s closed out as reward claimed.", closed, closed == 1 and "" or "s"))
       selectedReport = nil
       selectedEntry = nil
@@ -819,7 +826,12 @@ local postSubmit = makeBtn(postCard, "Post Bounty", 140, 30, function()
   local c = math.max(0, math.floor(tonumber(postCopper:GetText()) or 0))
   local amount = g * 10000 + s * 100 + c
   local reward = amount > 0 and { kind = "gold", amount = amount } or { kind = "none", amount = 0 }
-  ns.Bounties.Post(name, reward, postNote:GetText(), "kenshokin")
+  local saved, postErr = ns.Bounties.Post(name, reward, postNote:GetText(), "kenshokin")
+  if saved and ns.Transport and ns.Transport.Flush then
+    ns.Transport.Flush()
+  elseif not saved and postErr and ns.Util and ns.Util.Print then
+    ns.Util.Print(postErr)
+  end
   postName:SetText("")
   postGold:SetText("")
   postSilver:SetText("")

@@ -10,7 +10,7 @@ local LEGACY_CHAR = "KenshokinCharDB"
 local SCHEMA = 7
 local TABLES = {
   "bounties", "targets", "reports", "bans", "peers", "confirmedKills", "enemySightings",
-  "sightings", "claims", "mailQueue", "knownGuilds", "stats", "assemblies", "kos", "ignored",
+  "sightings", "claims", "mailQueue", "knownGuilds", "stats", "assemblies", "kos", "ignored", "closed",
 }
 
 local function tableOrEmpty(parent, key)

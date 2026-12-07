@@ -4,12 +4,16 @@ ns.version = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetada
 local frame = CreateFrame("Frame")
 ns.frame = frame
 for _, event in ipairs({
-  "ADDON_LOADED", "PLAYER_LOGIN", "PLAYER_DEAD", "CHAT_MSG_ADDON", "CHAT_MSG_CHANNEL",
+  "ADDON_LOADED", "PLAYER_LOGIN", "PLAYER_DEAD", "CHAT_MSG_ADDON", "CHAT_MSG_CHANNEL", "CHAT_MSG_SYSTEM",
   "NAME_PLATE_UNIT_ADDED", "PLAYER_TARGET_CHANGED", "UPDATE_MOUSEOVER_UNIT",
   "GROUP_ROSTER_UPDATE", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED",
   "PLAYER_GUILD_UPDATE", "GUILD_ROSTER_UPDATE", "MAIL_SHOW", "MAIL_SEND_SUCCESS", "MAIL_INBOX_UPDATE",
 }) do frame:RegisterEvent(event) end
 pcall(frame.RegisterEvent, frame, "PARTY_KILL")
+pcall(frame.RegisterEvent, frame, "UNIT_DIED")
+pcall(frame.RegisterEvent, frame, "CHAT_MSG_COMBAT_HOSTILE_DEATH")
+pcall(frame.RegisterEvent, frame, "CHAT_MSG_COMBAT_HONOR_GAIN")
+pcall(frame.RegisterEvent, frame, "PLAYER_PVP_KILLS_CHANGED")
 local lastPollAt = 0
 local function pollAdapters(force)
   local now = GetTime and GetTime() or 0
@@ -88,8 +92,23 @@ frame:SetScript("OnEvent", function(_, event, ...)
     ns.Mail.OnSendSuccess()
   elseif event == "MAIL_INBOX_UPDATE" and ns.Mail then
     ns.Mail.ScanInbox()
-  elseif event == "PARTY_KILL" and ns.Payments and ns.Payments.OnPartyKill then
-    ns.Payments.OnPartyKill(...)
+  elseif event == "PARTY_KILL" then
+    local a, b = ...
+    if ns.Util.IsSecret(a) or ns.Util.IsSecret(b) then
+      if ns.Nearby and ns.Nearby.OnSecretPartyKill then ns.Nearby.OnSecretPartyKill() end
+    elseif ns.Payments and ns.Payments.OnPartyKill then
+      ns.Payments.OnPartyKill(a, b)
+    end
+  elseif event == "UNIT_DIED" then
+    local guid = ...
+    if ns.Nearby and ns.Nearby.OnUnitDied then ns.Nearby.OnUnitDied(guid) end
+  elseif event == "CHAT_MSG_COMBAT_HOSTILE_DEATH" or event == "CHAT_MSG_COMBAT_HONOR_GAIN" then
+    local msg = ...
+    if not ns.Util.IsSecret(msg) and type(msg) == "string" and ns.Nearby and ns.Nearby.OnCombatMessage then
+      ns.Nearby.OnCombatMessage(event, msg)
+    end
+  elseif event == "PLAYER_PVP_KILLS_CHANGED" then
+    if ns.Nearby and ns.Nearby.OnPvPKillCredit then ns.Nearby.OnPvPKillCredit() end
   elseif event == "PLAYER_DEAD" and ns.DB.Get() then
     local key = ns.Util.PlayerKey()
     local stats = ns.DB.Get().stats[key] or {}

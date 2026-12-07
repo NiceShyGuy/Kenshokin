@@ -45,13 +45,88 @@ function U.KeyToRealmName(key, realm)
   return name
 end
 
+local function unitNameIfGUID(unit, guid)
+  if not UnitGUID then return nil end
+  local ok, ug = pcall(UnitGUID, unit)
+  if not ok or U.IsSecret(ug) or ug ~= guid then return nil end
+  return U.FullUnitName(unit)
+end
+
 function U.KeyFromGUID(guid)
   if U.IsSecret(guid) or type(guid) ~= "string" then return nil end
+  local direct = unitNameIfGUID("target", guid) or unitNameIfGUID("mouseover", guid) or unitNameIfGUID("focus", guid)
+  if not direct and C_NamePlate and type(C_NamePlate.GetNamePlates) == "function" then
+    local ok, plates = pcall(C_NamePlate.GetNamePlates)
+    if ok and type(plates) == "table" then
+      for _, plate in ipairs(plates) do
+        local unit = type(plate) == "table" and (plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit))
+        if unit then
+          direct = unitNameIfGUID(unit, guid)
+          if direct then break end
+        end
+      end
+    end
+  end
+  if not direct and ns.DB and ns.DB.Get then
+    local db = ns.DB.Get()
+    if type(db) == "table" then
+      for _, t in pairs(type(db.targets) == "table" and db.targets or {}) do
+        if type(t) == "table" and t.guid == guid and type(t.name) == "string" and t.name ~= "" then
+          direct = U.SafeName(t.name)
+          if direct then break end
+        end
+      end
+      if not direct then
+        for _, rec in pairs(type(db.enemySightings) == "table" and db.enemySightings or {}) do
+          if type(rec) == "table" and rec.guid == guid and type(rec.name) == "string" and rec.name ~= "" then
+            direct = U.SafeName(rec.name)
+            if direct then break end
+          end
+        end
+      end
+    end
+  end
+  if not direct and ns.Nearby and type(ns.Nearby.NameForGUID) == "function" then
+    direct = U.SafeName(ns.Nearby.NameForGUID(guid))
+  end
+  if direct then
+    return U.NameKey(direct), direct
+  end
   if not GetPlayerInfoByGUID then return nil end
   local ok, _, _, _, _, _, name, realm = pcall(GetPlayerInfoByGUID, guid)
-  if not ok or type(name) ~= "string" then return nil end
+  if not ok or U.IsSecret(name) or type(name) ~= "string" or name == "" then return nil end
   if not U.IsSecret(realm) and type(realm) == "string" and realm ~= "" then name = name .. " " .. realm end
-  return U.NameKey(name), U.SafeName(name)
+  local safe = U.SafeName(name)
+  local key = U.NameKey(name)
+  -- WoW Forever's GetPlayerInfoByGUID omits surname; match unique "first ..." if known.
+  if key and not key:find(" ", 1, true) and ns.DB and ns.DB.Get then
+    local db = ns.DB.Get()
+    local prefix = key .. " "
+    local matchKey, matchName, ambiguous = nil, nil, false
+    local function scanDict(tbl, nameField)
+      if ambiguous or type(tbl) ~= "table" then return end
+      for k, v in pairs(tbl) do
+        local tk = (type(v) == "table" and v.targetKey) or k
+        if type(tk) == "string" and tk:sub(1, #prefix) == prefix then
+          if matchKey and matchKey ~= tk then
+            ambiguous = true
+            return
+          end
+          matchKey = tk
+          matchName = (type(v) == "table" and (v[nameField] or v.name or v.target)) or tk
+        end
+      end
+    end
+    if type(db) == "table" then
+      scanDict(db.enemySightings, "name")
+      scanDict(db.targets, "name")
+      scanDict(db.reports, "target")
+    end
+    if matchKey and not ambiguous then
+      return matchKey, U.SafeName(matchName) or safe
+    end
+  end
+  return key, safe
 end
 
 function U.FullUnitName(unit)
