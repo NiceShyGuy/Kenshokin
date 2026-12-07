@@ -15,6 +15,7 @@
 - On confirmed kills, removed bounty posts with no outstanding gold/item reward. Posts with unclaimed gold/item rewards remain marked red `[KILLED]` until claimed; cleanup also runs when payments settle and on login.
 - Fixed Enemy Statistics cleanup: preserves KOS records, caps other sightings at the 1,000 newest, and Clear removes non-KOS sightings without touching Ignore data.
 - Fixed Enemy Statistics scrolling and resizing: scrollbar stops above the resize grip, list fills available space, and scrolling no longer errors.
+- **Set 3rd-party settings** now disables Bankai Hub shout-out banners, enemy list, enemy-list sounds, and guild map display.
 
 ## 0.2.4
 

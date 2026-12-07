@@ -186,8 +186,14 @@ function S.ApplyRecommendedAddonSettings()
     applied[#applied + 1] = "WantedDeadOrDead"
   end
 
-  local hub = _G.BankaiHub
-  -- Bankai Hub has no cross-addon Lua namespace; cannot safely set its internal Scout toggle.
+  local hubDB = _G.BankaiHubDB
+  if type(hubDB) == "table" then
+    hubDB.shoutBanner = nil
+    hubDB.scout = false
+    hubDB.scoutSound = false
+    hubDB.mapShow = false
+    applied[#applied + 1] = "BankaiHub"
+  end
 
   local hh = _G.HeadHunter_DB
   if type(hh) == "table" and type(hh.settings) == "table" then

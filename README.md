@@ -6,7 +6,9 @@
 
 Bounties, enemy sightings, map pins, and PvP scores for World of Warcraft: Forever.
 
-| <img src="imgs/Screenshot1.png" height="180" alt="Bounty Board"> | <img src="imgs/Screenshot2.png" height="180" alt="Map pins"> |
+| <img src="https://raw.githubusercontent.com/NiceShyGuy/Kenshokin/refs/heads/main/imgs/Screenshot1.png" height="200" alt="Bounty Board"> | <img src="https://raw.githubusercontent.com/NiceShyGuy/Kenshokin/refs/heads/main/imgs/Screenshot2.png" height="200" alt="Map pins"> |
+|:---:|:---:|
+| <img src="https://raw.githubusercontent.com/NiceShyGuy/Kenshokin/refs/heads/main/imgs/Screenshot3.png" height="200" alt="Enemy Statistics"> | <img src="https://raw.githubusercontent.com/NiceShyGuy/Kenshokin/refs/heads/main/imgs/Screenshot4.png" height="200" alt="Kenshokin screenshot"> |
 |:---:|:---:|
 
 ## Install and open
