@@ -9,6 +9,15 @@ local BOOLS = {
   targetArrow = true,
   nameplateMaxDistance = true,
 }
+
+-- WoW Forever 1.60.1 exposes no catalogued CVar maximum; retain the known 60y cap.
+local NAMEPLATE_MAX_DISTANCE = 60
+
+function S.ApplyNameplateDistance()
+  if not S.Get or S.Get("nameplateMaxDistance") == false or not SetCVar then return false end
+  local ok = pcall(SetCVar, "nameplateMaxDistance", NAMEPLATE_MAX_DISTANCE)
+  return ok
+end
 S.SOUNDS = {
   { id = 8959, name = "Raid Warning" },
   { id = 8960, name = "Ready Check" },
@@ -56,8 +65,11 @@ function S.Set(key, value)
   if key == "disableWantedNearby" then
     if ns.WantedAdapter and ns.WantedAdapter.SyncNearbyWindow then ns.WantedAdapter.SyncNearbyWindow() end
   elseif key == "nameplateMaxDistance" then
-    if SetCVar then
-      pcall(SetCVar, "nameplateMaxDistance", value and 60 or (GetCVarDefault and tonumber(GetCVarDefault("nameplateMaxDistance")) or 45))
+    if value then
+      S.ApplyNameplateDistance()
+    elseif SetCVar then
+      local default = GetCVarDefault and tonumber(GetCVarDefault("nameplateMaxDistance"))
+      pcall(SetCVar, "nameplateMaxDistance", default or 45)
     end
   elseif key == "disableBankaiEnemyList" then
     local scout = _G.BankaiHub and _G.BankaiHub.Scout

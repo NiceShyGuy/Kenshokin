@@ -7,7 +7,9 @@ local function visible(report, filters)
   local mode = filters.unverified or (ns.DB.Get() and ns.DB.Get().settings.unverified) or "grey"
   if mode == "hide" and not report.verified then return false end
   if filters.state == "board" then
+    local hasReward = ns.Bounties and ns.Bounties.HasUnclaimedReward and ns.Bounties.HasUnclaimedReward(report)
     local isOwnClaim = (report.state == "claimed" or report.state == "dispute")
+      and hasReward
       and ((ns.Payments and ns.Payments.HasConfirmedKill and ns.Payments.HasConfirmedKill(report.targetKey, report))
         or (ns.Util and ns.Util.SameCharacter and ns.Util.SameCharacter(report.hunter, ns.Util.PlayerName())))
     if report.state ~= "open" and not isOwnClaim then return false end

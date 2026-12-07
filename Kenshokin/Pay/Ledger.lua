@@ -43,7 +43,13 @@ function P.ImportClaim(fields, sender)
     local id = "remote-claim:" .. key .. ":" .. fields[1]
     if key and not db.beri.ledger[id] then
       local amount = ns.Beri.ForReport(report)
-      if amount > 0 then db.beri.ledger[id] = { t=claimedAt, hunterKey=key, name=sender, targetKey=report.targetKey, amount=amount, kind="claim" } end
+      if amount > 0 then
+        db.beri.ledger[id] = {
+          t = claimedAt, hunterKey = key, name = sender, targetKey = report.targetKey,
+          target = report.target or report.targetKey, posters = { report.poster or "Unknown" },
+          amount = amount, kind = "claim",
+        }
+      end
     end
   end
   return true
@@ -52,6 +58,7 @@ end
 local function finishPaid(report, confidence, quiet)
   report.paidAt = report.paidAt or ns.Util.Now()
   report.payConfidence = confidence
+  if ns.Beri and ns.Beri.RecordRewardClaim then ns.Beri.RecordRewardClaim(report, quiet) end
   if not quiet and ns.Transport then ns.Transport.Send("PAID", { report.id, report.paidAt }) end
   if ns.Dunning then ns.Dunning.Clear(report) end
   if ns.Mail and ns.Mail.RemoveReport then ns.Mail.RemoveReport(report.id) end
@@ -76,7 +83,9 @@ function P.ConfirmReceived(reportID)
   local isHunter = ns.Util.SameCharacter(ns.Util.PlayerName(), report.hunter) or hasKill
   if not isHunter then return false end
   report.state = "paid"
-  return finishPaid(report, report.verified and "hunter-confirmed" or "manual")
+  local finished = finishPaid(report, report.verified and "hunter-confirmed" or "manual")
+  if ns.Bounties.RemoveSettledKill then ns.Bounties.RemoveSettledKill(report.targetKey, false) end
+  return finished
 end
 
 local function canAutoSettleMail(rep, sender, daysLeft, exactSubject)
@@ -138,6 +147,7 @@ function P.NoteInbox(sender, subject, money, hasItem, daysLeft)
     if canAutoSettleMail(report, sender, daysLeft, true) and mailRewardSatisfied(report, subject, money, hasItem, true) then
       report.state = "paid"
       finishPaid(report, "poster-mail", false)
+      if ns.Bounties.RemoveSettledKill then ns.Bounties.RemoveSettledKill(report.targetKey, false) end
       ns.Util.Print(string.format("Auto-processed bounty reward from %s for %s; bounty closed.", tostring(sender), tostring(report.target or report.id)))
     end
     return true
@@ -150,6 +160,7 @@ function P.NoteInbox(sender, subject, money, hasItem, daysLeft)
       ns.Events.Emit("PAYMENT_MATCH", rep)
       rep.state = "paid"
       finishPaid(rep, "poster-mail", false)
+      if ns.Bounties.RemoveSettledKill then ns.Bounties.RemoveSettledKill(rep.targetKey, false) end
       ns.Util.Print(string.format("Auto-processed bounty reward from %s for %s; bounty closed.", tostring(sender), tostring(rep.target or rep.id)))
       return true
     end
@@ -285,7 +296,7 @@ function P.RecordKill(key, hunter)
       end
     end
   end
-  local settled, claimableCount = ns.Bounties.Settle(key, hunter, false)
+  local settled, claimableCount = ns.Bounties.Settle(key, hunter, true)
   if db and (claimableCount == nil or claimableCount > 0) then
     db.confirmedKills = db.confirmedKills or {}
     db.confirmedKills[key] = { at = now, hunter = hunter }
@@ -304,6 +315,8 @@ function P.RecordKill(key, hunter)
       end
     end
   end
+  if ns.Bounties.RemoveSettledKill then ns.Bounties.RemoveSettledKill(key, false) end
+  if ns.Bounties.PruneSettledKills then ns.Bounties.PruneSettledKills() end
   return settled
 end
 

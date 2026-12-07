@@ -3,6 +3,18 @@
 ## 0.2.5
 
 - Fixed bounty kill & mailbox reward handling: posters killing their own bounty targets still collect the target's total Beri and close out their own bounty without generating/queuing self-mail (while keeping other posters' gold/item bounties on multi-poster targets claimable as `[KILLED]`); non-poster kills auto-claim Beri, mark `[KILLED]` while keeping secondary gold/item bounties listed, switch to Send Mail with `0` copper prefilled on mailbox open, and auto-close bounties when matching reward mail arrives in the inbox or **Reward Claimed** is clicked.
+- Added expandable kill-history sub-rows to the Leaderboard (double-click a hunter to view one combined line per unique target killed showing total claimed Beri, gold, items, all bounty poster names, and timestamp) with a gold `[+N Kills]` counter matching the Bounty Board's `[+N Poster]` posts, Leaderboard search across hunter names, killed targets, and bounty posters, plus `KenshokinNet` kill-history sync (`KILL`) for verification.
+- Fixed Leaderboard Beri math: each hunter's total now always equals the sum of their listed kills, and legacy duplicate claim records, non-100 scores, and stale shared aggregates from older versions are repaired automatically on load.
+- Changed Bounty Board interaction to double-click: double-click a target with multiple posters to expand or collapse its poster rows, and double-click your own poster row to edit and refresh its timer.
+- Fixed the Post tab submit button so erasing or changing the target name while editing switches **Update Bounty** back to **Post Bounty**.
+- Bounty edits now resync to companion addons: **Wanted: Dead or... Dead** receives gold added to an existing bounty and updates it in place (raising, or withdrawing and reposting when the reward is lowered), while bounties without gold stay Kenshokin-only; **Bankai Hub** receives gold or item posts for community guild members and edits the existing post. **HeadHunter** remains import-only because it exposes no cross-addon post API.
+- Added hover tooltips to Bounty Board and Leaderboard rows explaining double-click and right-click actions, anchored above the row's right end.
+- Leaderboard selection now tints the selected hunter row and, when expanded, every kill-history row with each player's class color and shows level tags, with each target's level captured when the kill was recorded.
+- Hid the client's `No player named '...' is currently playing.` lines caused by sync whispers to peers that are no longer reachable, and stopped re-whispering (or relaying gossip to) those names until the player is seen again.
+- Kept the nameplate-distance option enabled by default; reapplies the 60y setting at login and world entry, including reloads.
+- On confirmed kills, removed bounty posts with no outstanding gold/item reward. Posts with unclaimed gold/item rewards remain marked red `[KILLED]` until claimed; cleanup also runs when payments settle and on login.
+- Fixed Enemy Statistics cleanup: preserves KOS records, caps other sightings at the 1,000 newest, and Clear removes non-KOS sightings without touching Ignore data.
+- Fixed Enemy Statistics scrolling and resizing: scrollbar stops above the resize grip, list fills available space, and scrolling no longer errors.
 
 ## 0.2.4
 

@@ -65,6 +65,7 @@ frame:SetScript("OnEvent", function(_, event, ...)
     ns.MapBlizzard.Init()
     ns.MapOpen.Init()
     ns.Dunning.Init()
+    if ns.Bounties.PruneSettledKills then ns.Bounties.PruneSettledKills() end
     if ns.MinimapButton then ns.MinimapButton.Init() end
     if ns.Nearby then ns.Nearby.Init() end
     if ns.Tooltip then ns.Tooltip.Init() end
@@ -79,12 +80,20 @@ frame:SetScript("OnEvent", function(_, event, ...)
     end
     if ... == "HeadHunter" then ns.HeadHunterAdapter.Init() end
   elseif event == "PLAYER_LOGIN" or event == "PLAYER_ENTERING_WORLD" then
-    if event == "PLAYER_LOGIN" and SetCVar and ns.SettingsUI and ns.SettingsUI.Get("nameplateMaxDistance") ~= false then
-      pcall(SetCVar, "nameplateMaxDistance", 60)
+    if event == "PLAYER_LOGIN" and ns.SettingsUI and ns.SettingsUI.ApplyNameplateDistance then
+      ns.SettingsUI.ApplyNameplateDistance()
+    end
+    if event == "PLAYER_ENTERING_WORLD" and ns.SettingsUI and ns.SettingsUI.ApplyNameplateDistance then
+      ns.SettingsUI.ApplyNameplateDistance()
     end
     if event == "PLAYER_ENTERING_WORLD" then
       pollAdapters()
-      if C_Timer and C_Timer.After then C_Timer.After(2, function() pollAdapters(true) end) end
+      if C_Timer and C_Timer.After then
+        C_Timer.After(2, function() pollAdapters(true) end)
+        C_Timer.After(3, function()
+          if ns.Beri and ns.Beri.PublishLeaderboard then ns.Beri.PublishLeaderboard() end
+        end)
+      end
     end
   elseif event == "MAIL_SHOW" and ns.Mail then
     ns.Mail.OnShow()

@@ -86,13 +86,55 @@ local URGENT_KINDS = {
   BOUNTY = true, CLAIM = true, PAID = true, REMOVE = true, EXT_POST = true, SWAP_REQ = true, SWAP_DONE = true,
 }
 
+-- The client's "No player named ..." line can arrive minutes after our whisper (other sync addons see up to ~2
+-- minutes), so a name the game could not find is neither whispered nor reported again for this long.
+local NOT_FOUND_SECONDS = 600
+
 local function isOffline(key)
   local at = key and T.offline and T.offline[key]
   if not at then return false end
   local now = GetTime and GetTime() or 0
-  if now - at < 300 then return true end
+  if now - at < NOT_FOUND_SECONDS then return true end
   T.offline[key] = nil
   return false
+end
+
+local whispered = {}
+
+local function noteWhisper(target)
+  local key = ns.Util.NameKey(target)
+  if not key then return end
+  local now = GetTime and GetTime() or 0
+  whispered[key] = now
+  if now - (T.whisperPrune or 0) < 60 then return end
+  T.whisperPrune = now
+  for nameKey, at in pairs(whispered) do
+    if now - at > NOT_FOUND_SECONDS then whispered[nameKey] = nil end
+  end
+end
+
+-- Names the client could not find: "No player named 'X' is currently playing." in any locale.
+local function missingPlayer(message)
+  if type(message) ~= "string" or message == "" then return nil end
+  local missing = message:match("No player named '([^']+)'")
+  if missing then return missing end
+  local format = _G.ERR_CHAT_PLAYER_NOT_FOUND_S
+  if type(format) ~= "string" then return nil end
+  local pattern = format:gsub("([%(%)%.%%%+%-%*%?%[%]%^%$])", "%%%1"):gsub("%%%%s", "(.+)")
+  return message:match("^" .. pattern .. "$")
+end
+
+local function ourWhisperFailed(message)
+  local missing = missingPlayer(message)
+  local key = missing and ns.Util.NameKey(missing)
+  local at = key and whispered[key]
+  if not at then return false end
+  local now = GetTime and GetTime() or 0
+  if now - at > NOT_FOUND_SECONDS then
+    whispered[key] = nil
+    return false
+  end
+  return true
 end
 
 local function channelDisplayIndex()
@@ -124,7 +166,7 @@ local function applyChannelRoster(idx, onDone)
     if ok and type(name) == "string" and not ns.Util.IsSecret(name) then
       local safe = ns.Util.SafeName(name)
       local key = safe and ns.Util.NameKey(safe)
-      if key and key ~= meKey then
+      if key and key ~= meKey and not isOffline(key) then
         fresh[key] = safe
         T.AddRecipient(safe, false)
       end
@@ -225,6 +267,7 @@ function T.FlushDirect()
       if cls == "ok" then
         T.tokens = math.max(0, (T.tokens or 1) - 1)
         sent = sent + 1
+        if item.chatType == "WHISPER" then noteWhisper(item.target) end
       end
     end
   end
@@ -349,6 +392,10 @@ function T.Init()
       if ourChannel(channelName, baseName) then return true end
       return type(message) == "string" and message:sub(1, #T.MARK) == T.MARK
     end)
+    ChatFrame_AddMessageEventFilter("CHAT_MSG_SYSTEM", function(_, _, message)
+      if ns.Util.IsSecret(message) then return false end
+      return ourWhisperFailed(message)
+    end)
   end
   if T.frame then return end
   T.frame = CreateFrame("Frame")
@@ -407,6 +454,7 @@ local function handle(kind, fields, sender, distribution, faction, nested)
   T.AddRecipient(sender, kind == "PRESENCE" or kind == "HELLO")
   if kind == "SCORE" then if ns.Beri then ns.Beri.ImportScore(fields, sender) end; return true, key end
   if kind == "SCORE_QUERY" then if ns.Beri then ns.Beri.PublishLeaderboard(sender) end; return true, key end
+  if kind == "KILL" then if ns.Beri and ns.Beri.ImportKill then ns.Beri.ImportKill(fields, sender) end; return true, key end
   if kind == "BOUNTY" then
     local inserted = ns.Bounties.ImportWire(fields, sender)
     if inserted and ns.CatchUp and ns.CatchUp.OnReceive then ns.CatchUp.OnReceive() end
@@ -503,16 +551,21 @@ ns.Events.On("CHAT_MSG_ADDON", function(prefix, message, distribution, sender)
   end
 end)
 ns.Events.On("CHAT_MSG_SYSTEM", function(message)
-  if ns.Util.IsSecret(message) or type(message) ~= "string" then return end
-  local missing = message:match("No player named '([^']+)'")
-  if not missing and type(_G.ERR_CHAT_PLAYER_NOT_FOUND_S) == "string" then
-    local pat = _G.ERR_CHAT_PLAYER_NOT_FOUND_S:gsub("([%(%)%.%%%+%-%*%?%[%]%^%$])", "%%%1"):gsub("%%%%s", "(.+)")
-    missing = message:match("^" .. pat .. "$")
+  if ns.Util.IsSecret(message) then return end
+  local missing = missingPlayer(message)
+  if not missing then return end
+  local key = ns.Util.NameKey(missing)
+  if not key then return end
+  T.offline[key] = GetTime and GetTime() or 0
+  -- Do not keep offering catch-up/greetings to a name the client cannot find: this clears it from the whisper
+  -- targets (peerTargets) and gossip relays until the player speaks to us again.
+  local db = ns.DB.Get()
+  local peer = db and db.peers and db.peers[key]
+  if type(peer) == "table" then
+    peer.seen, peer.presence = nil, nil
   end
-  if missing then
-    local key = ns.Util.NameKey(missing)
-    if key then T.offline[key] = GetTime and GetTime() or 0 end
-  end
+  if T.roster then T.roster[key] = nil end
+  if T.recipients then T.recipients[key] = nil end
 end)
 ns.Events.On("PLAYER_ENTERING_WORLD", function()
   T.Join()

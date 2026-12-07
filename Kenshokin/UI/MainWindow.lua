@@ -291,12 +291,29 @@ local function paintRows(content, rows, onClick, onDoubleClick)
       local bg = item.selected and selBg or (isSub and SUB_BG or ((i % 2 == 1) and C.rowA or C.rowB))
       skin(r, bg, item.selected and selBorder or C.border)
       r.mark:SetColorTexture(markColor[1], markColor[2], markColor[3], 1)
-      r.mark:SetShown(item.selected == true)
+      r.mark:SetShown(item.selected == true and not item.hideMark)
     end
     r._item = item
     r._idx = i
     r._onClick = onClick
     r._onDoubleClick = onDoubleClick
+    r.tipTitle = item.tipTitle
+    r.tipLines = item.tip
+    if item.tip and not r._tipHooked then
+      r._tipHooked = true
+      r:SetScript("OnEnter", function(self)
+        if not _G.GameTooltip or type(self.tipLines) ~= "table" then return end
+        GameTooltip:SetOwner(self, "ANCHOR_NONE")
+        GameTooltip:ClearAllPoints()
+        GameTooltip:SetPoint("BOTTOMRIGHT", self, "TOPRIGHT", 0, 2)
+        GameTooltip:SetText(self.tipTitle or "Actions", 1, 0.82, 0.2)
+        for _, line in ipairs(self.tipLines) do GameTooltip:AddLine(line, 1, 1, 1, true) end
+        GameTooltip:Show()
+      end)
+      r:SetScript("OnLeave", function()
+        if _G.GameTooltip then GameTooltip:Hide() end
+      end)
+    end
     r.left:SetText(item.left or "")
     r.right:SetText(item.right or "")
     r.right:SetTextColor(C.gold[1], C.gold[2], C.gold[3])
@@ -309,6 +326,15 @@ end
 -- TAB 1: Board
 local selectedReport, selectedEntry, selectedSingleReport, sortBy = nil, nil, false, "beri"
 local expandedTargets = {}
+local BOARD_ROW_TIP = {
+  "Double-click a target: expand or collapse its poster bounties.",
+  "Double-click your own poster: edit its reward and reason.",
+  "Right-click: track target, set target, or open the map.",
+}
+local BOARD_SUB_TIP = {
+  "Double-click your own poster: edit its reward and reason.",
+  "Right-click: track target, set target, or open the map.",
+}
 local boardSearchBox, boardSearch = makeInput(pages[1], 240, 28)
 boardSearchBox:SetPoint("TOPLEFT", 0, 0)
 boardSearch:SetScript("OnTextChanged", function() M.RefreshBounties() end)
@@ -554,7 +580,35 @@ local leaderDiscordBtn = makeBtn(leaderControls, "Copy for Discord", 126, 26, fu
 end)
 leaderDiscordBtn:SetPoint("RIGHT", shareBtn, "LEFT", -8, 0)
 
+local expandedHunters = {}
+local selectedLeaderKey = nil
+local leaderSearchBox, leaderSearch = makeInput(leaderControls, 220, 26)
+leaderSearchBox:SetPoint("LEFT", periodBtns.all, "RIGHT", 10, 0)
+leaderSearchBox:SetPoint("RIGHT", leaderDiscordBtn, "LEFT", -10, 0)
+local leaderSearchHint = ns.Theme.Font(leaderSearchBox:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall"), 11)
+leaderSearchHint:SetPoint("LEFT", 10, 0)
+leaderSearchHint:SetText("Search hunter, target, poster...")
+local function syncLeaderSearchHint()
+  leaderSearchHint:SetShown(leaderSearch:GetText() == "" and not leaderSearch:HasFocus())
+end
+leaderSearch:SetScript("OnEditFocusGained", syncLeaderSearchHint)
+leaderSearch:SetScript("OnEditFocusLost", syncLeaderSearchHint)
+leaderSearch:SetScript("OnTextChanged", function()
+  syncLeaderSearchHint()
+  M.RefreshLeaderboard()
+end)
+
 local leaderList = makeList(pages[2], -36, 0)
+local LEADER_ROW_TIP = {
+  "Click: select this hunter and show class colors with each target's level.",
+  "Double-click: show or hide this hunter's kill history.",
+  "Each line lists a unique target with its total Beri, gold, and items,",
+  "the bounty poster name(s), and when the kill was recorded.",
+}
+local LEADER_SUB_TIP = {
+  "Click: select this hunter and show class colors with each target's level.",
+  "Double-click: show or hide this hunter's kill history.",
+}
 
 -- TAB 3: Blacklist
 local banNameBox, banName = makeInput(pages[3], 180, 28)
@@ -692,7 +746,7 @@ attachTip(nearbyCB, "Nearby enemy frame", "Show the floating nearby enemy player
 
 addToggle("Hide Wanted nearby window", "disableWantedNearby", 420, -110, "Keep the WantedDeadOrDead nearby window hidden so it does not overlap Kenshokin's Nearby frame.")
 addToggle("Show tracking arrow", "targetArrow", 640, -14, "Show a directional arrow pointing toward your current target or an enemy targeting you. This beta feature is off by default.")
-addToggle("Max nameplate distance (60y)", "nameplateMaxDistance", 640, -46, "Runs /console nameplateMaxDistance 60 so enemy nameplates are detected at maximum range.")
+addToggle("Max nameplate distance (60y)", "nameplateMaxDistance", 640, -46, "Applies nameplateMaxDistance 60 on login and world entry; 60y is the known Forever maximum.")
 addToggle("All heatmap pins", "heatMapAllPins", 640, -78, "Show every historical sighting pin per bounty target instead of only their last-seen location.")
 -- Bankai Hub enemy-list toggle is applied by the 3rd-party settings button.
 
@@ -854,6 +908,13 @@ postNoteBox:SetPoint("TOPLEFT", 18, -158)
 
 local editingReport = nil
 local postSubmit, postCancelEdit
+
+postName:SetScript("OnTextChanged", function(self)
+  if not postSubmit or not postSubmit.label then return end
+  local key = ns.Util and ns.Util.NameKey and ns.Util.NameKey(self:GetText())
+  local matches = editingReport and key and editingReport.targetKey == key
+  postSubmit.label:SetText(matches and "Update Bounty" or "Post Bounty")
+end)
 
 local function resetPostForm()
   editingReport = nil
@@ -1105,7 +1166,7 @@ end
 
 local function updateDetailText()
   if not selectedReport then
-    detailText:SetText("Select a bounty above to prepare claim mail (requires confirmed combat-log kill) or copy Discord announcement. Ctrl+Left-click a bounty to view all posters.")
+    detailText:SetText("Select a bounty above to prepare claim mail (requires confirmed combat-log kill) or copy Discord announcement. Double-click a bounty to view all posters.")
     return
   end
   local r = selectedReport
@@ -1299,8 +1360,9 @@ function M.RefreshBounties()
       local loc = placeText(entry.targetKey)
       local locPart = loc ~= "" and (" | " .. loc) or ""
       local hasKill = ns.Payments and ns.Payments.HasConfirmedKill and ns.Payments.HasConfirmedKill(r.targetKey, r)
-      local killed = r.state == "claimed" or hasKill
-      local killedTag = killed and "  [KILLED]" or ""
+      local rewardUnclaimed = ns.Bounties and ns.Bounties.HasUnclaimedReward and ns.Bounties.HasUnclaimedReward(r)
+      local killed = (r.state == "claimed" and rewardUnclaimed) or hasKill
+      local killedTag = killed and " |cffff4040[KILLED]|r" or ""
       local anyMailPrepared = false
       for _, rep in ipairs(entry.reports) do
         if rep.mailPrepared then anyMailPrepared = true; break end
@@ -1308,7 +1370,11 @@ function M.RefreshBounties()
       local mailTag = anyMailPrepared and "  [Mail Prepared]" or ""
       local trackedTag = (trackedKey and trackedKey == entry.targetKey) and "  |cff4fd36b[TRACKED]|r" or ""
       local expanded = expandedTargets[entry.targetKey] == true
-      local postTag = (#entry.reports > 1) and (expanded and "  |cffd4af37[-]|r" or string.format("  |cff9aa3b2[+%d]|r", #entry.reports - 1)) or ""
+      local extraPosts = #entry.reports - 1
+      local postTag = (extraPosts > 0)
+        and (expanded and "  |cffd4af37[-]|r"
+          or string.format("  |cffd4af37[+%d %s]|r", extraPosts, extraPosts == 1 and "Poster" or "Posters"))
+        or ""
       local totalReward = (entry.statedGold and entry.statedGold > 0 and ns.Util and ns.Util.CopperToGold and ns.Util.CopperToGold(entry.statedGold))
         or (ns.Theme and ns.Theme.Reward and ns.Theme.Reward(r))
         or "no reward"
@@ -1318,6 +1384,8 @@ function M.RefreshBounties()
         targetKey = entry.targetKey,
         class = target and target.class or nil,
         selected = isSel,
+        tipTitle = "Bounty actions",
+        tip = BOARD_ROW_TIP,
         left = string.format("%s%s|cff4fd36b%s|r - %s%s%s%s%s%s", lvlTag, r.target, guildPart, r.poster or "Unknown", postTag, locPart, killedTag, mailTag, trackedTag),
         right = string.format("%d Beri | %s", entry.beri or 0, totalReward),
       }
@@ -1341,7 +1409,8 @@ function M.RefreshBounties()
             subBeri = 100
           end
           local subHasKill = ns.Payments and ns.Payments.HasConfirmedKill and ns.Payments.HasConfirmedKill(subReport.targetKey, subReport)
-          local subKilledTag = (subReport.state == "claimed" or subHasKill) and "  [KILLED]" or ""
+          local subRewardUnclaimed = ns.Bounties and ns.Bounties.HasUnclaimedReward and ns.Bounties.HasUnclaimedReward(subReport)
+          local subKilledTag = ((subReport.state == "claimed" and subRewardUnclaimed) or subHasKill) and " |cffff4040[KILLED]|r" or ""
           local subMailTag = subReport.mailPrepared and "  [Mail Prepared]" or ""
           rows[#rows + 1] = {
             isSubRow = true,
@@ -1350,6 +1419,8 @@ function M.RefreshBounties()
             targetKey = entry.targetKey,
             class = target and target.class or nil,
             selected = isSubSel,
+            tipTitle = "Bounty actions",
+            tip = BOARD_SUB_TIP,
             left = string.format("|cffd4af37>|r %s (%s)%s%s", subReport.poster or "Unknown", originLabel(subReport.origin), subKilledTag, subMailTag),
             right = string.format("%d Beri | %s", subBeri, ns.Theme.Reward(subReport)),
           }
@@ -1369,24 +1440,75 @@ function M.RefreshBounties()
       showTrackMenu(item.record, item.class)
       return
     end
-    if btn == "LeftButton" and IsControlKeyDown and IsControlKeyDown() and item.targetKey then
+    selectedSingleReport = item.isSubRow == true
+    selectBoardItem(item, idx)
+  end, function(item, btn)
+    if btn ~= "LeftButton" then return end
+    if (IsControlKeyDown and IsControlKeyDown()) or (IsAltKeyDown and IsAltKeyDown()) or (IsShiftKeyDown and IsShiftKeyDown()) then return end
+    if item.isSubRow then
+      local editable = findEditableReport(item)
+      if editable then editBoardReport(editable) end
+      return
+    end
+    local editable = findEditableReport(item)
+    local postCount = (item.entry and item.entry.reports and #item.entry.reports) or 0
+    if postCount <= 1 and editable then
+      editBoardReport(editable)
+      return
+    end
+    if postCount > 1 and item.targetKey then
       expandedTargets[item.targetKey] = not expandedTargets[item.targetKey]
       selectedSingleReport = false
       selectedEntry = item.entry
       selectedReport = (item.entry and item.entry.reports and item.entry.reports[1]) or item.record
       if ns.Pins then ns.Pins.selectedTargetKey = item.targetKey end
       M.RefreshBounties()
-      return
     end
-    selectedSingleReport = item.isSubRow == true
-    selectBoardItem(item, idx)
-  end, function(item, btn)
-    if btn ~= "LeftButton" then return end
-    if (IsControlKeyDown and IsControlKeyDown()) or (IsAltKeyDown and IsAltKeyDown()) or (IsShiftKeyDown and IsShiftKeyDown()) then return end
-    local editable = findEditableReport(item)
-    if editable then editBoardReport(editable) end
   end)
   updateBoardButtons()
+end
+
+local function formatItemsSummary(items)
+  if type(items) ~= "table" then return "" end
+  local ids = {}
+  for k, v in pairs(items) do
+    local id, c = tonumber(k), tonumber(v) or 0
+    if id and id > 0 and c > 0 then ids[#ids + 1] = id end
+  end
+  if #ids == 0 then return "" end
+  table.sort(ids)
+  local parts = {}
+  for _, id in ipairs(ids) do
+    local c = math.floor(items[tostring(id)])
+    local itemName = GetItemInfo and GetItemInfo(id)
+    if type(itemName) == "string" and itemName ~= "" then
+      parts[#parts + 1] = string.format("%dx [%s]", c, itemName)
+    else
+      parts[#parts + 1] = string.format("%dx item %d", c, id)
+    end
+  end
+  return table.concat(parts, ", ")
+end
+
+local function properCaseName(name)
+  local text = tostring(name or "")
+  if text == "" then return text end
+  return (text:gsub("(%a)([%w']*)", function(first, rest) return first:upper() .. rest end))
+end
+
+local function formatLeaderReward(beri, gold, items)
+  local parts = {}
+  if (tonumber(beri) or 0) > 0 then
+    parts[#parts + 1] = string.format("%d Beri", tonumber(beri))
+  end
+  if (tonumber(gold) or 0) > 0 and ns.Util and ns.Util.CopperToGold then
+    local g = ns.Util.CopperToGold(gold)
+    if g and g ~= "" then parts[#parts + 1] = g end
+  end
+  local itemsText = formatItemsSummary(items)
+  if itemsText ~= "" then parts[#parts + 1] = itemsText end
+  if #parts == 0 then parts[1] = "0 Beri" end
+  return table.concat(parts, " | ")
 end
 
 function M.RefreshLeaderboard()
@@ -1396,14 +1518,78 @@ function M.RefreshLeaderboard()
     skin(b, on and { 0.24, 0.17, 0.06, 0.95 } or C.card, on and C.gold or C.border)
     b.label:SetTextColor(on and C.gold[1] or C.text[1], on and C.gold[2] or C.text[2], on and C.gold[3] or C.text[3])
   end
+  local query = leaderSearch and leaderSearch:GetText() or ""
+  local list = (ns.LeaderboardUI and ns.LeaderboardUI.Rows and ns.LeaderboardUI.Rows(period, query))
+    or ns.Beri.Leaderboard(period, false, query)
   local rows = {}
-  for i, e in ipairs(ns.Beri.Leaderboard(period, false)) do
+  for i, e in ipairs(list) do
+    local allKills = e.kills or {}
+    local shownKills = e.matchedKills or allKills
+    local killCount = e.totalKills or #allKills
+    local hasDetails = #allKills > 0
+    local expanded = hasDetails and (expandedHunters[e.key] == true or e.autoExpand == true)
+    local killTag = ""
+    if hasDetails then
+      killTag = expanded and "  |cffd4af37[-]|r"
+        or string.format("  |cffd4af37[+%d %s]|r", killCount, killCount == 1 and "Kill" or "Kills")
+    end
+    local hunterProfile = ns.Targets and ns.Targets.Get and ns.Targets.Get(e.key)
+    local hunterClass = e.class or (hunterProfile and hunterProfile.class)
+    local hunterLevel = e.level or (hunterProfile and hunterProfile.level)
+    local lvlTag = (ns.Theme and ns.Theme.LevelTag and ns.Theme.LevelTag(hunterLevel)) or ""
     rows[#rows + 1] = {
-      left = string.format("#%d   %s", i, e.name),
-      right = string.format("%d Beri", e.amount),
+      hunterKey = e.key,
+      killCount = #allKills,
+      class = hunterClass,
+      selected = selectedLeaderKey == e.key,
+      tipTitle = "Hunter actions",
+      tip = LEADER_ROW_TIP,
+      left = string.format("#%d   %s%s%s", e.rank or i, lvlTag, e.name, killTag),
+      right = formatLeaderReward(e.amount, e.gold, e.items),
     }
+    if expanded then
+      local subSource = (expandedHunters[e.key] == true) and allKills or shownKills
+      for _, kill in ipairs(subSource) do
+        local posterNames = {}
+        for _, name in ipairs(type(kill.posters) == "table" and kill.posters or {}) do
+          posterNames[#posterNames + 1] = properCaseName(name)
+        end
+        local posters = (#posterNames > 0) and table.concat(posterNames, ", ") or "Unknown"
+        local posterLabel = (#posterNames > 1) and "Posters" or "Poster"
+        local whenText = kill.t and type(date) == "function" and date("%m/%d %H:%M", kill.t) or ""
+        local targetText = tostring(kill.target or kill.targetKey or "Unknown")
+        if (kill.count or 1) > 1 then targetText = string.format("%s x%d", targetText, kill.count) end
+        local rewardText = formatLeaderReward(kill.amount, kill.gold, kill.items)
+        local killProfile = ns.Targets and ns.Targets.Get and ns.Targets.Get(kill.targetKey)
+        local targetClass = kill.class or (killProfile and killProfile.class)
+        local targetLevel = kill.level or (killProfile and killProfile.level)
+        local targetLvlTag = (ns.Theme and ns.Theme.LevelTag and ns.Theme.LevelTag(targetLevel)) or ""
+        rows[#rows + 1] = {
+          isSubRow = true,
+          hideMark = true,
+          hunterKey = e.key,
+          killCount = #allKills,
+          class = targetClass,
+          selected = selectedLeaderKey == e.key,
+          tipTitle = "Hunter actions",
+          tip = LEADER_SUB_TIP,
+          left = string.format("|cffd4af37>|r %s%s  |cff9aa3b2(%s: %s)|r", targetLvlTag, targetText, posterLabel, posters),
+          right = whenText ~= "" and (rewardText .. " | " .. whenText) or rewardText,
+        }
+      end
+    end
   end
-  paintRows(leaderList, rows)
+  paintRows(leaderList, rows, function(item)
+    if not item then return end
+    selectedLeaderKey = item.hunterKey
+    M.RefreshLeaderboard()
+  end, function(item, btn)
+    if btn == "LeftButton" and item and item.hunterKey and (item.killCount or 0) > 0 then
+      selectedLeaderKey = item.hunterKey
+      expandedHunters[item.hunterKey] = not expandedHunters[item.hunterKey]
+      M.RefreshLeaderboard()
+    end
+  end)
 end
 
 function M.RefreshBlacklist()
@@ -1470,6 +1656,10 @@ if ns.Events and ns.Events.On then
   ns.Events.On("BOUNTY_SPOTTED", function()
     boardDirty = true
     if frame:IsShown() and activeTab == 1 then M.RefreshBounties() end
+  end)
+  ns.Events.On("CLAIM_CHANGED", function()
+    boardDirty = true
+    if frame:IsShown() and activeTab == 2 then M.RefreshLeaderboard() end
   end)
 end
 

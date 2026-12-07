@@ -25,7 +25,7 @@ local frame, titleText, statsBtn, clearBtn, closeBtn, prevBtn, nextBtn
 local listScroll, listChild
 local arrowFrame, arrowRing, arrowTex, arrowLabel
 local testTracker = false
-local statsFrame, statsScroll, statsChild, statsSearch, statsRows, statsSort, statsAsc = nil, nil, nil, nil, {}, "lastSeen", false
+local statsFrame, statsScroll, statsChild, statsScrollBar, statsSearch, statsRows, statsSort, statsAsc = nil, nil, nil, nil, nil, {}, "lastSeen", false
 local statsTitle, statsPrevBtn, statsNextBtn
 local rows = {}
 local lastLossAt, lastCombatAt, lastHKs = 0, 0, nil
@@ -460,6 +460,9 @@ function N.NameForGUID(guid)
   return nil
 end
 
+local pruneStatistics
+
+
 local function storeSighting(info, winDelta, lossDelta)
   if info.guid and not ns.Util.IsPlayerGUID(info.guid) then return end
   local db = ns.DB and ns.DB.Get and ns.DB.Get()
@@ -484,6 +487,7 @@ local function storeSighting(info, winDelta, lossDelta)
     wins = (tonumber(prev.wins) or 0) + (winDelta or 0),
     losses = (tonumber(prev.losses) or 0) + (lossDelta or 0),
   }
+  pruneStatistics()
 end
 
 local bountyTargets, bountyTargetsAt = nil, 0
@@ -512,6 +516,25 @@ local function syncKOS()
       ns.Targets.Touch(report.target)
     end
   end
+end
+
+pruneStatistics = function()
+  local db = ns.DB and ns.DB.Get and ns.DB.Get()
+  local sightings = db and db.enemySightings
+  if type(sightings) ~= "table" then return end
+  local ordinary, kosCount = {}, 0
+  for key, rec in pairs(sightings) do
+    if type(rec) ~= "table" then
+      sightings[key] = nil
+    elseif type(db.kos) == "table" and db.kos[key] then
+      kosCount = kosCount + 1
+    else
+      ordinary[#ordinary + 1] = { key = key, at = tonumber(rec.lastSeen) or 0 }
+    end
+  end
+  table.sort(ordinary, function(a, b) return a.at > b.at end)
+  local keepCount = math.max(0, 1000 - kosCount)
+  for i = keepCount + 1, #ordinary do sightings[ordinary[i].key] = nil end
 end
 
 local function readRaidIcon(unit)
@@ -632,23 +655,15 @@ end
 
 local function statisticsItems()
   syncKOS()
+  pruneStatistics()
   local db = ns.DB and ns.DB.Get and ns.DB.Get() or {}
-  local list, seen = {}, {}
-  local function add(item)
-    if item and item.key and not seen[item.key] then
-      seen[item.key] = true
+  local list = {}
+  for key, rec in pairs(type(db.enemySightings) == "table" and db.enemySightings or {}) do
+    if type(rec) == "table" and rec.name then
+      local item = targetInfo(key, rec.name)
       item.role = roleFor(item.class)
       list[#list + 1] = item
     end
-  end
-  for key, rec in pairs(type(db.enemySightings) == "table" and db.enemySightings or {}) do
-    if type(rec) == "table" and rec.name then add(targetInfo(key, rec.name)) end
-  end
-  for key, target in pairs(type(db.targets) == "table" and db.targets or {}) do
-    if type(target) == "table" and target.name and not seen[key] then add(targetInfo(key, target.name)) end
-  end
-  for _, report in ipairs(ns.Bounties and ns.Bounties.List and ns.Bounties.List() or {}) do
-    if report.targetKey and report.target and not seen[report.targetKey] then add(targetInfo(report.targetKey, report.target)) end
   end
   table.sort(list, function(a, b) return (a.lastSeen or 0) > (b.lastSeen or 0) end)
   return list
@@ -777,7 +792,15 @@ local function refreshStats()
     r:Show()
   end
   for i = maxRows + 1, #statsRows do statsRows[i]:Hide() end
-  if statsChild then statsChild:SetHeight(math.max(1, maxRows * 21)) end
+  if statsChild then
+    statsChild:SetHeight(math.max(1, maxRows * 21))
+    local maxScroll = math.max(0, statsChild:GetHeight() - (statsScroll and statsScroll:GetHeight() or 0))
+    if statsScrollBar then
+      statsScrollBar:SetMinMaxValues(0, maxScroll)
+      statsScrollBar:SetValue(math.min(statsScrollBar:GetValue() or 0, maxScroll))
+      statsScrollBar:SetShown(maxScroll > 0)
+    end
+  end
 end
 
 local function ensureStatsFrame()
@@ -888,31 +911,57 @@ local function ensureStatsFrame()
     end)
   end
 
-  statsScroll = CreateFrame("ScrollFrame", "KenshokinStatsScroll", statsFrame, "UIPanelScrollFrameTemplate")
+  statsScroll = CreateFrame("ScrollFrame", "KenshokinStatsScroll", statsFrame)
   statsScroll:SetPoint("TOPLEFT", 12, -76)
-  statsScroll:SetPoint("BOTTOMRIGHT", -26, 16)
-  if statsScroll.SetClipsChildren then statsScroll:SetClipsChildren(true) end
+  statsScroll:SetPoint("BOTTOMRIGHT", -30, 16)
+  statsScroll:HookScript("OnSizeChanged", function(self)
+    statsChild:SetWidth(math.max(1, self:GetWidth()))
+  end)
+  statsScroll:SetClipsChildren(true)
   statsScroll:EnableMouseWheel(true)
   statsChild = CreateFrame("Frame", nil, statsScroll)
-  statsChild:SetSize(516, 1)
+  statsChild:SetSize(1, 1)
   statsScroll:SetScrollChild(statsChild)
-  statsScroll:SetScript("OnSizeChanged", function(self, w)
-    if w and w > 0 then statsChild:SetWidth(w) end
+
+  statsScrollBar = CreateFrame("Slider", "KenshokinStatsScrollBar", statsFrame)
+  statsScrollBar:SetPoint("TOPRIGHT", statsFrame, "TOPRIGHT", -6, -76)
+  statsScrollBar:SetPoint("BOTTOMRIGHT", statsFrame, "BOTTOMRIGHT", -18, 20)
+  statsScrollBar:SetWidth(16)
+  statsScrollBar:EnableMouse(true)
+  statsScrollBar:SetOrientation("VERTICAL")
+  statsScrollBar.track = statsScrollBar:CreateTexture(nil, "BACKGROUND")
+  statsScrollBar.track:SetAllPoints()
+  statsScrollBar.track:SetColorTexture(0.08, 0.09, 0.12, 1)
+  statsScrollBar.thumb = statsScrollBar:CreateTexture(nil, "OVERLAY")
+  statsScrollBar.thumb:SetSize(12, 24)
+  statsScrollBar.thumb:SetColorTexture(0.75, 0.58, 0.2, 1)
+  statsScrollBar:SetThumbTexture(statsScrollBar.thumb)
+  statsScrollBar:SetMinMaxValues(0, 0)
+  statsScrollBar:SetValue(0)
+  statsScrollBar:SetValueStep(21)
+  statsScrollBar:SetObeyStepOnDrag(true)
+  statsScrollBar:SetScript("OnValueChanged", function(_, value)
+    if statsScroll then statsScroll:SetVerticalScroll(value) end
   end)
-  statsScroll:SetScript("OnMouseWheel", function(self, delta)
-    local bar = scrollBarFor(self)
-    if bar and bar.SetValue then
-      local maxScroll = math.max(0, (statsChild:GetHeight() or 0) - (self:GetHeight() or 0))
-      bar:SetValue(math.max(0, math.min(maxScroll, (bar:GetValue() or 0) - delta * 21)))
-    else
-      local cur = self:GetVerticalScroll() or 0
-      local maxScroll = math.max(0, (statsChild:GetHeight() or 0) - (self:GetHeight() or 0))
-      self:SetVerticalScroll(math.max(0, math.min(maxScroll, cur - delta * 21)))
-    end
+  statsScrollBar:Show()
+  statsChild:SetScript("OnSizeChanged", function(_, _, height)
+    local maxScroll = math.max(0, height - (statsScroll:GetHeight() or 0))
+    statsScrollBar:SetMinMaxValues(0, maxScroll)
+    statsScrollBar:SetValue(math.min(statsScrollBar:GetValue() or 0, maxScroll))
+    statsScrollBar:SetShown(maxScroll > 0)
+  end)
+  statsScroll:SetScript("OnSizeChanged", function(_, width)
+    if width and width > 0 then statsChild:SetWidth(width) end
+  end)
+  statsScroll:SetScript("OnMouseWheel", function(_, delta)
+    local maxScroll = math.max(0, (statsChild:GetHeight() or 0) - (statsScroll:GetHeight() or 0))
+    statsScrollBar:SetValue(math.max(0, math.min(maxScroll, statsScrollBar:GetValue() - delta * 21)))
   end)
   local grip = CreateFrame("Button", nil, statsFrame)
   grip:SetSize(14, 14)
   grip:SetPoint("BOTTOMRIGHT", -2, 2)
+  grip:SetFrameLevel(statsScrollBar:GetFrameLevel() + 2)
+  grip:SetHitRectInsets(-4, -4, -4, -4)
   grip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
   grip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
   grip:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Down")
@@ -1464,15 +1513,21 @@ function N.PrevStatsList() N.SetStatsMode(statsMode - 1) end
 function N.ClearList(modeKey)
   local db = ns.DB and ns.DB.Get and ns.DB.Get()
   if not db then return end
-  local key = modeKey or LIST_KEYS[listMode] or "nearby"
+  local key = modeKey or (statsFrame and statsFrame:IsShown() and STATS_KEYS[statsMode]) or LIST_KEYS[listMode] or "nearby"
   if key == "stats" then
-    db.enemySightings = {}
+    local sightings = type(db.enemySightings) == "table" and db.enemySightings or {}
+    local kept = 0
+    for k in pairs(sightings) do
+      if type(db.kos) == "table" and db.kos[k] then kept = kept + 1 else sightings[k] = nil end
+    end
+    db.enemySightings = sightings
+    if ns.Util and ns.Util.Print then ns.Util.Print("Statistics cleared; " .. kept .. " KOS records kept.") end
   elseif key == "nearby" then
     live = {}
   elseif key == "hour" then
     local now = ns.Util.Now()
     for k, rec in pairs(type(db.enemySightings) == "table" and db.enemySightings or {}) do
-      if now - (tonumber(rec and rec.lastSeen) or 0) <= 3600 then db.enemySightings[k] = nil end
+      if now - (tonumber(rec and rec.lastSeen) or 0) <= 3600 and not (db.kos and db.kos[k]) then db.enemySightings[k] = nil end
     end
   elseif key == "ignore" then
     db.ignored = {}
@@ -1481,6 +1536,7 @@ function N.ClearList(modeKey)
       if not isBountyTarget(k) then db.kos[k] = nil end
     end
   end
+  if key == "stats" then pruneStatistics() end
   N.Refresh()
   refreshStats()
 end

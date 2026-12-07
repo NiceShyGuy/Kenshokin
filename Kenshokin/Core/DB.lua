@@ -86,6 +86,20 @@ local function scrubEnemySightings(db)
       dropped = dropped + 1
     end
   end
+  local ordinary, protectedCount = {}, 0
+  for key, rec in pairs(db.enemySightings) do
+    if db.kos[key] then
+      protectedCount = protectedCount + 1
+    else
+      ordinary[#ordinary + 1] = { key = key, at = tonumber(rec.lastSeen) or 0 }
+    end
+  end
+  table.sort(ordinary, function(a, b) return a.at > b.at end)
+  local limit = math.max(0, 1000 - protectedCount)
+  for i = limit + 1, #ordinary do
+    db.enemySightings[ordinary[i].key] = nil
+    dropped = dropped + 1
+  end
   return dropped
 end
 
@@ -112,6 +126,7 @@ function D.Init()
   tableOrEmpty(beri, "events")
   tableOrEmpty(beri, "ledger")
   tableOrEmpty(beri, "remote")
+  tableOrEmpty(beri, "remoteKills")
   if prevSchema < 4 then
     beri.ledger = {}
     beri.remote = {}

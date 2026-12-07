@@ -177,6 +177,7 @@ function B.Post(target, reward, note, origin, originRef, verified, duration)
   end
   if ns.Transport then ns.Transport.Send("BOUNTY", bountyFields(saved), nil, nil, true) end
   if ns.Sightings and ns.Sightings.PushTarget then ns.Sightings.PushTarget(saved.targetKey) end
+  if ns.CompanionPosts and ns.CompanionPosts.Post then ns.CompanionPosts.Post(saved) end
   return saved
 end
 
@@ -322,6 +323,55 @@ function B.HasReward(report)
   return false
 end
 
+function B.HasUnclaimedReward(report)
+  if not B.HasReward(report) then return false end
+  if report.state == "paid" or report.state == "declined" or report.state == "void" or report.state == "expired" then return false end
+  if report.sourceState == "paid" or report.sourceState == "declined" or report.sourceState == "void" then return false end
+  return report.payoutObligation ~= false
+end
+
+function B.RemoveSettledKill(targetKey, quiet)
+  local db = ns.DB.Get()
+  if not db or not targetKey or not ns.Payments or not ns.Payments.HasConfirmedKill then return false end
+  local changed = false
+  for id, report in pairs(db.reports or {}) do
+    if type(report) == "table" and report.targetKey == targetKey and report.state ~= "paid"
+      and report.state ~= "void" and report.state ~= "declined" and report.state ~= "expired"
+      and ns.Payments.HasConfirmedKill(targetKey, report) and not B.HasUnclaimedReward(report) then
+      if report.origin == "kenshokin" then
+        db.closed = db.closed or {}
+        db.closed[id] = math.max(tonumber(report.expires) or 0, ns.Util.Now() + 7 * DAY)
+        if not quiet and ns.Transport then ns.Transport.Send("REMOVE", { id, "settled" }) end
+      end
+      db.reports[id], db.bounties[id] = nil, nil
+      if ns.Dunning then ns.Dunning.Clear(report) end
+      if ns.Mail and ns.Mail.RemoveReport then ns.Mail.RemoveReport(id) end
+      changed = true
+    end
+  end
+  if changed then
+    invalidateActive()
+    recalc(targetKey)
+    ns.Events.Emit("BOUNTY_CHANGED")
+  end
+  return changed
+end
+
+function B.PruneSettledKills()
+  local db, keys = ns.DB.Get(), {}
+  for _, report in pairs(db and db.reports or {}) do
+    if type(report) == "table" and report.targetKey and ns.Payments and ns.Payments.HasConfirmedKill
+      and ns.Payments.HasConfirmedKill(report.targetKey, report) and not B.HasUnclaimedReward(report) then
+      keys[report.targetKey] = true
+    end
+  end
+  local removed = 0
+  for key in pairs(keys) do
+    if B.RemoveSettledKill(key, true) then removed = removed + 1 end
+  end
+  return removed
+end
+
 function B.Delete(reportID)
   local db = ns.DB.Get()
   local report = db and db.reports[reportID]
@@ -400,6 +450,7 @@ function B.Settle(targetKey, hunter, quiet)
   invalidateActive()
   if type(db.kos) == "table" and not B.ForTarget(targetKey) then db.kos[targetKey] = nil end
   recalc(targetKey)
+  if ns.Bounties.RemoveSettledKill then B.RemoveSettledKill(targetKey, quiet) end
   return true, #claimable
 end
 
@@ -498,6 +549,9 @@ function B.NoteSource(origin, originRef, sourceState, verified)
     return true
   end
   report.payoutObligation = obligation(report)
+  if report.state == "paid" or report.state == "declined" or report.state == "void" then
+    B.RemoveSettledKill(report.targetKey, true)
+  end
   invalidateActive()
   recalc(report.targetKey)
   ns.Events.Emit("BOUNTY_CHANGED", report)
