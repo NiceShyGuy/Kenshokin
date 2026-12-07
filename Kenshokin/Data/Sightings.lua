@@ -63,7 +63,7 @@ local function playerPosition()
 end
 
 local function spot(unit)
-  if not unit or not UnitIsPlayer or not UnitIsPlayer(unit) or UnitIsUnit(unit, "player") then return end
+  if not unit or not ns.Util.IsPlayerUnit(unit) or UnitIsUnit(unit, "player") then return end
   if UnitCanAttack and not UnitCanAttack("player", unit) then return end
   local name = ns.Util.FullUnitName(unit)
   if not name then return end
@@ -82,7 +82,11 @@ local function spot(unit)
   local layer, layerSource
   if ns.Layer and ns.Layer.Observe then layer, layerSource = ns.Layer.Observe(unit) end
   if not layer and ns.Layer and ns.Layer.CurrentID then layer, _, layerSource = ns.Layer.CurrentID() end
+  local db = ns.DB.Get()
   local bounty = ns.Bounties.ForTarget(target.key)
+  if not bounty and db and type(db.kos) == "table" and db.kos[target.key] and ns.Bounties.PostKOS then
+    bounty = ns.Bounties.PostKOS(target.name, true)
+  end
   local record = { t = now, targetKey = target.key, by = ns.Util.PlayerName(), mapID = mapID, x = x, y = y, zoneName = GetZoneText(), layer = bounty and layer or nil, layerSource = bounty and layerSource or nil }
   if layer and ns.Layer and ns.Layer.NoteLayer then ns.Layer.NoteLayer(layer, record.zoneName, layerSource or "local") end
   remember(target, record)
@@ -102,6 +106,8 @@ local function spot(unit)
     ns.Transport.Send("SIGHTING", { target.key, now, record.zoneName or "-", mapID or 0, sx and string.format("%.4f", sx) or "0", sy and string.format("%.4f", sy) or "0", layer or "-", ns.Util.PlayerName(), classFile or className or "-", level or 0, race or "-", guild or "-", target.guid or "-" })
   end
 end
+
+S.Spot = spot
 
 function S.ImportWire(fields, sender)
   if type(fields) ~= "table" or #fields < 6 then return false end
@@ -166,7 +172,7 @@ function S.Init()
     local now, budget = ns.Util.Now(), 3
     for _, plate in ipairs(plates) do
       local unit = type(plate) == "table" and (plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit))
-      if unit and budget > 0 and (not UnitIsPlayer or UnitIsPlayer(unit)) and not UnitIsUnit(unit, "player") and (not UnitCanAttack or UnitCanAttack("player", unit)) then
+      if unit and budget > 0 and ns.Util.IsPlayerUnit(unit) and not UnitIsUnit(unit, "player") and (not UnitCanAttack or UnitCanAttack("player", unit)) then
         local guid = UnitGUID and UnitGUID(unit)
         if not ns.Util.IsSecret(guid) then
           local key = type(guid) == "string" and guid or unit

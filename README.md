@@ -46,17 +46,17 @@ For full functionality, the recommended dependencies are:
 
 | Tab | What it is for |
 |---|---|
-| Board | Search, sort, inspect totaled Beri/gold and all unique posters (Ctrl+Left-click a listing to expand/collapse individual posters below it), right-click to track a target across layers, jump to **Map**, prepare claim mail (at an open mailbox, requires a confirmed kill on the current character), close out claimed rewards, and copy Discord text |
+| Board | Search, sort, inspect totaled Beri/gold and all unique posters (Ctrl+Left-click a listing to expand/collapse individual posters below it), double-click your own open bounty to edit and refresh its timer, right-click to track a target across layers, jump to **Map**, prepare claim mail (at an open mailbox, requires a confirmed kill on the current character), close out claimed rewards, and copy Discord text |
 | Leaders | Beri earned for Day, Week, Month, or All time, with peer sync and Discord export |
 | Blacklist | Posters blocked for verified rewards left unpaid |
 | Post | Create a new bounty with optional gold, silver, and copper reward |
-| Settings | Alerts, alert sound picker preview, kill-proof screenshots, world-map heat, peer sync, nearby frame, tracking arrow (beta), max nameplate distance (41y), 3rd-party settings, Dump / Client check copy box, and Purge leaderboard |
+| Settings | Alerts, alert sound picker preview, kill-proof screenshots, world-map heat, all heatmap pins, peer sync, nearby frame, tracking arrow (beta), max nameplate distance (60y), 3rd-party settings, Dump / Client check copy box, and Purge leaderboard |
 
 Click the current layer/zone label in the window header to view known layers and request a group invite from Kenshokin peers (who auto-invite and remove you after swapping). The list shows your current layer plus layers where other Kenshokin users are active; your own other layers are hidden. Right-click any Board listing to track a single target across layers (`[TRACKED]`). External addons can also post bounties with full target, sighting, and layer data via `KenshokinAPI.PostBounty` or `"KENSHOKIN"` `EXT_POST` addon messages.
 
 Board rows start with the target's level in Blizzard difficulty colors, append <Guild> when known, and show Last seen zone, coordinates, and relative age (s/m/h/d ago). The sort dropdown offers **Beri**, **Gold**, **Last Seen**, **Nearest**, **Difficulty**, and **Guild**; **Nearest** ranks same-map targets by distance, then same-zone targets. Select a row and press Up/Down to move through the list.
 
-On the World Map and OpenMap, each target's latest sighting renders as a class-colored pin (overlapping pins at the same location fan out automatically). Selecting a bounty or clicking **Map** highlights its pin with a gold and black contrast border, and left-clicking any map pin opens Kenshokin, switches to **Board**, selects that target, and scrolls to its listing. Pin tooltips show the difficulty-colored level and `<Guild>` when known.
+On the World Map and OpenMap, each target's latest sighting renders as a class-colored pin by default (enable **All heatmap pins** in Settings to show every sighting and cycle through them with **Map**; overlapping pins at the same location fan out automatically). Selecting a bounty or clicking **Map** highlights its pin with a gold and black contrast border, and left-clicking any map pin opens Kenshokin, switches to **Board**, selects that target, and scrolls to its listing. Pin tooltips show the difficulty-colored level and `<Guild>` when known.
 
 Kenshokin records level, class, race, and guild when it spots a target, when you post a bounty, and from Wanted: Dead or... Dead and HeadHunter - Wanted: Dead or Alive saved data on load and reload. Guild names are sent with sightings to companions that accept them (Wanted: Dead or... Dead, HeadHunter - Wanted: Dead or Alive where available); sightings for your own faction are never pushed to companions or other Kenshokin users.
 
@@ -64,15 +64,15 @@ Only open, visible Bounty Board targets appear as map pins; ordinary enemy sight
 
 ## Nearby tracker
 
-An always-visible floating frame lists detected enemy players nearby. Player detection uses unit identity and faction APIs; when the client cannot determine faction, valid nearby player units are still listed. Bounty sightings update the board and map only—no bounty-spotted popup or sound:
-- Bounty targets are marked with a skull icon in the list and a skull raid marker over their head in the wild.
-- An enemy targeting you triggers a single `TARGETING YOU: <FullName>` warning and alert sound.
+An always-visible floating frame lists detected enemy players nearby (dynamically sizing height up to 9 rows with mouse-wheel scrolling up to 50, and a width-only resize grip). Player detection uses unit identity, `Player-` GUID checks, and faction APIs to ignore NPCs; when the client cannot determine faction, valid nearby player units are still listed. Bounty sightings update the board and map only—no bounty-spotted popup or sound:
+- Bounty targets are marked with a skull (or existing raid target) icon in the list.
+- An enemy targeting you highlights its Nearby row with a red background and class-colored name and plays an alert sound.
 - Left-click a row to target that player with a secure `/targetexact` macro. During combat the row list keeps the names it had when combat started, so a click always targets the name shown.
 - Optional **Show tracking arrow** (Settings, beta, off by default) shows a movable directional arrow toward your current target or an enemy targeting you.
 - Wins and losses (`W-L`) accumulate in the sightings list, including losses when targeting enemies kill you.
 - Use < / > to cycle **Nearby**, **Last Hour**, **Ignore**, and **KOS**; click the note icon for the resizable, sortable **Enemy Statistics** window (Statistics, Nearby, Last Hour, Ignore, KOS).
 - Click **X** to hide the frame (also toggled via **Nearby enemy frame** in Settings).
-- Right-click any player in either view to add them to KOS and prefill the **Post** tab; Alt+Right-click toggles Ignore.
+- Right-click any player in either view to automatically post a Beri-only bounty and add them to KOS without opening the main window; Alt+Right-click toggles Ignore.
 
 ## Claiming rewards
 

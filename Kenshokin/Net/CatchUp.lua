@@ -64,10 +64,12 @@ function C.Summary(since)
   local newest, refs = 0, {}
   for _, report in ipairs(list) do
     newest = math.max(newest, tonumber(report.created) or 0)
-    if type(report.originRef) == "string" and report.originRef ~= "" then
-      refs[#refs + 1] = report.originRef
-    elseif type(report.id) == "string" and report.id ~= "" then
-      refs[#refs + 1] = report.id
+    local keyRef = (type(report.originRef) == "string" and report.originRef ~= "" and report.originRef)
+      or (type(report.id) == "string" and report.id ~= "" and report.id)
+    if keyRef then
+      local ver = tonumber(report.updated or report.created) or 0
+      local amt = tonumber(report.reward and report.reward.amount) or 0
+      refs[#refs + 1] = keyRef .. ":" .. ver .. ":" .. amt
     end
   end
   table.sort(refs)

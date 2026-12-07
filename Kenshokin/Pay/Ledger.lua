@@ -239,10 +239,10 @@ function P.RecordKill(key, hunter)
 end
 
 function P.OnPartyKill(attackerGUID, victimGUID)
-  if ns.Util.IsSecret(attackerGUID) or ns.Util.IsSecret(victimGUID) then return false end
+  if ns.Util.IsSecret(attackerGUID) or not ns.Util.IsPlayerGUID(victimGUID) then return false end
   local hunter = hunterFromAttacker(attackerGUID)
   local key = select(1, ns.Util.KeyFromGUID(victimGUID))
-  if not key and UnitGUID and UnitGUID("target") == victimGUID then
+  if not key and UnitGUID and UnitGUID("target") == victimGUID and ns.Util.IsPlayerUnit("target") then
     key = ns.Util.NameKey(ns.Util.FullUnitName("target"))
   end
   if not hunter or not key then return false end

@@ -80,7 +80,7 @@ frame:SetScript("OnEvent", function(_, event, ...)
     if ... == "HeadHunter" then ns.HeadHunterAdapter.Init() end
   elseif event == "PLAYER_LOGIN" or event == "PLAYER_ENTERING_WORLD" then
     if event == "PLAYER_LOGIN" and SetCVar and ns.SettingsUI and ns.SettingsUI.Get("nameplateMaxDistance") ~= false then
-      pcall(SetCVar, "nameplateMaxDistance", 41)
+      pcall(SetCVar, "nameplateMaxDistance", 60)
     end
     if event == "PLAYER_ENTERING_WORLD" then
       pollAdapters()

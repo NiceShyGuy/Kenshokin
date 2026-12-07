@@ -38,7 +38,7 @@ local function defaults(settings)
   local values = {
     unverified = "grey", popup = true, spyBridge = true, sync = true, sort = "beri",
     guildSync = false, guildDiscovery = false, groupSync = true, sound = true, soundID = 8959, flash = true,
-    heatMap = true, mapWindow = "30d", bankaiChannel = true, bankaiLanes = true,
+    heatMap = true, heatMapAllPins = false, mapWindow = "30d", bankaiChannel = true, bankaiLanes = true,
     shareSightings = true, privacyCoords = false, sawIntro = false, nearby = true, proofShots = true, disableWantedNearby = true, disableBankaiEnemyList = true,
     targetArrow = false, nameplateMaxDistance = true, nearbyList = 1, statsList = 1,
   }
@@ -59,6 +59,30 @@ local function scrubReports(reports)
   for id, report in pairs(reports) do
     if type(id) ~= "string" or type(report) ~= "table" or type(report.target) ~= "string" then
       reports[id] = nil
+      dropped = dropped + 1
+    end
+  end
+  return dropped
+end
+
+local function scrubEnemySightings(db)
+  if type(db.enemySightings) ~= "table" then return 0 end
+  local bountyKeys = {}
+  for _, report in pairs(type(db.reports) == "table" and db.reports or {}) do
+    if type(report) == "table" and report.targetKey then bountyKeys[report.targetKey] = true end
+  end
+  local dropped = 0
+  for key, target in pairs(type(db.targets) == "table" and db.targets or {}) do
+    if type(target) == "table" and target.guid and not ns.Util.IsPlayerGUID(target.guid) then
+      db.targets[key] = nil
+      dropped = dropped + 1
+    end
+  end
+  for key, rec in pairs(db.enemySightings) do
+    if type(rec) ~= "table" or (rec.guid and not ns.Util.IsPlayerGUID(rec.guid))
+      or (not rec.guid and not rec.class and not rec.level and (not rec.zone or rec.zone == "")
+        and not db.targets[key] and not db.kos[key] and not bountyKeys[key]) then
+      db.enemySightings[key] = nil
       dropped = dropped + 1
     end
   end
@@ -143,6 +167,7 @@ function D.Init()
   local settings = tableOrEmpty(db, "settings")
   defaults(settings)
   if scrubReports(db.reports) > 0 then recovered = true end
+  scrubEnemySightings(db)
   db.bounties = db.reports
   db.schema = SCHEMA
   db.sessionStart = db.sessionStart or ns.Util.Now()

@@ -248,6 +248,29 @@ function N.AddKOS(name, at)
   return true
 end
 
+local function postKosBounty(name, flushNow)
+  name = ns.Util.SafeName(name)
+  if not name then return false end
+  N.AddKOS(name)
+  local saved, postErr
+  if ns.Bounties and ns.Bounties.PostKOS then
+    saved, postErr = ns.Bounties.PostKOS(name, false)
+  end
+  if saved and postErr ~= "duplicate" then
+    bountyTargets = nil
+    if flushNow and ns.Transport then
+      if ns.Transport.Flush then ns.Transport.Flush() end
+      if ns.Transport.FlushDirect then ns.Transport.FlushDirect() end
+    end
+    if ns.Util and ns.Util.Print then
+      ns.Util.Print("Posted Beri bounty and added " .. tostring(saved.target or name) .. " to KOS.")
+    end
+  elseif not saved and postErr and ns.Util and ns.Util.Print then
+    ns.Util.Print(postErr)
+  end
+  return saved ~= nil
+end
+
 function N.RemoveKOS(name)
   local key = keyForName(name)
   local db = key and ns.DB and ns.DB.Get and ns.DB.Get()
@@ -411,7 +434,7 @@ end
 local guidNames, guidCount = {}, 0
 
 local function rememberGUID(guid, key, name)
-  if ns.Util.IsSecret(guid) or type(guid) ~= "string" or not key or not name then return end
+  if not ns.Util.IsPlayerGUID(guid) or not key or not name then return end
   if not guidNames[guid] then
     if guidCount >= 500 then guidNames, guidCount = {}, 0 end
     guidCount = guidCount + 1
@@ -420,7 +443,7 @@ local function rememberGUID(guid, key, name)
 end
 
 function N.NameForGUID(guid)
-  if ns.Util.IsSecret(guid) or type(guid) ~= "string" then return nil end
+  if not ns.Util.IsPlayerGUID(guid) then return nil end
   local known = guidNames[guid]
   if known and known.name then return known.name end
   for _, entry in pairs(live) do
@@ -430,10 +453,16 @@ function N.NameForGUID(guid)
 end
 
 local function storeSighting(info, winDelta, lossDelta)
+  if info.guid and not ns.Util.IsPlayerGUID(info.guid) then return end
   local db = ns.DB and ns.DB.Get and ns.DB.Get()
   if not db then return end
   db.enemySightings = db.enemySightings or {}
-  local prev = db.enemySightings[info.key] or {}
+  local prev = db.enemySightings[info.key]
+  if type(prev) == "table" and prev.guid and not ns.Util.IsPlayerGUID(prev.guid) then
+    db.enemySightings[info.key] = nil
+    return
+  end
+  prev = prev or {}
   db.enemySightings[info.key] = {
     key = info.key,
     name = info.name or prev.name,
@@ -477,33 +506,13 @@ local function syncKOS()
   end
 end
 
-local RAID_ICON_ORDER = { 8, 7, 6, 4, 3, 2, 1, 5 }
-
-local function markSkullIfBounty(unit, key)
-  if not isBountyTarget(key) then return nil end
-  if not SetRaidTarget or not GetRaidTargetIndex then return nil end
+local function readRaidIcon(unit)
+  if not GetRaidTargetIndex then return nil end
   local okIdx, current = pcall(GetRaidTargetIndex, unit)
-  if okIdx and current and current > 0 then return current end
-  local inGroup = IsInGroup and IsInGroup()
-  if inGroup and not ((UnitIsGroupLeader and UnitIsGroupLeader("player")) or (UnitIsGroupAssistant and UnitIsGroupAssistant("player"))) then
-    return nil
+  if okIdx and not ns.Util.IsSecret(current) and type(current) == "number" and current > 0 then
+    return current
   end
-  local now = ns.Util.Now()
-  local used = {}
-  for k, e in pairs(live) do
-    if k ~= key and e.raidIcon and now - (e.lastSeen or 0) <= LIVE_TTL then
-      used[e.raidIcon] = true
-    end
-  end
-  local chosen = 8
-  for _, idx in ipairs(RAID_ICON_ORDER) do
-    if not used[idx] then
-      chosen = idx
-      break
-    end
-  end
-  pcall(SetRaidTarget, unit, chosen)
-  return chosen
+  return nil
 end
 
 local function targetInfo(key, fallbackName)
@@ -734,10 +743,8 @@ local function refreshStats()
       if not name then return end
       if IsAltKeyDown() then
         N.ToggleIgnore(name)
-      elseif button == "RightButton" and ns.MainWindow then
-        if not N.IsKOS or not N.IsKOS(name) then N.ToggleKOS(name) end
-        ns.MainWindow.Prefill(name)
-        ns.MainWindow.ShowTab(4)
+      elseif button == "RightButton" then
+        postKosBounty(name, true)
       else
         return
       end
@@ -752,7 +759,7 @@ local function refreshStats()
       if self.itemBounty then GameTooltip:AddLine("Active bounty", 0.95, 0.72, 0.22) end
       if self.itemKos and not self.itemBounty then GameTooltip:AddLine("Kill on sight", 0.95, 0.72, 0.22) end
       if self.itemIgnored then GameTooltip:AddLine("Ignored", 0.62, 0.62, 0.62) end
-      GameTooltip:AddLine("Right-click: post bounty", 0.7, 0.7, 0.7)
+      GameTooltip:AddLine("Right-click: post Beri bounty & add KOS", 0.7, 0.7, 0.7)
       GameTooltip:AddLine("Alt+Right-click: " .. (self.itemIgnored and "unignore" or "ignore"), 0.7, 0.7, 0.7)
       GameTooltip:Show()
     end)
@@ -1000,11 +1007,13 @@ end
 
 function N.RecordWin(key, fullName, info)
   if not key then return false end
+  if info and info.guid and not ns.Util.IsPlayerGUID(info.guid) then return false end
   local now = ns.Util.Now()
   if recentWins[key] and now - recentWins[key] < 10 then return false end
   recentWins[key] = now
   local db = ns.DB and ns.DB.Get and ns.DB.Get()
   local prev = db and type(db.enemySightings) == "table" and db.enemySightings[key]
+  if type(prev) == "table" and prev.guid and not ns.Util.IsPlayerGUID(prev.guid) then return false end
   local entry = info or live[key]
   local name = (entry and entry.name) or fullName or (prev and prev.name) or key
   local guid = (entry and entry.guid) or (prev and prev.guid)
@@ -1035,7 +1044,7 @@ function N.RecordWin(key, fullName, info)
 end
 
 local function pickDeadEngagedEnemy()
-  if UnitExists and UnitExists("target") and UnitIsPlayer and UnitIsPlayer("target")
+  if UnitExists and UnitExists("target") and ns.Util.IsPlayerUnit("target")
       and UnitIsEnemy and UnitIsEnemy("player", "target") and unitDead("target") then
     local name = ns.Util.FullUnitName("target")
     local key = name and ns.Util.NameKey(name)
@@ -1062,7 +1071,7 @@ function N.OnSecretPartyKill()
 end
 
 function N.OnUnitDied(guid)
-  if ns.Util.IsSecret(guid) or type(guid) ~= "string" then return false end
+  if not ns.Util.IsPlayerGUID(guid) then return false end
   local key, fullName = ns.Util.KeyFromGUID(guid)
   if not key or not isKnownEnemy(key) then return false end
   local now = ns.Util.Now()
@@ -1123,7 +1132,7 @@ end
 
 local function scanUnit(unit, source)
   if not unit or not UnitExists or not UnitExists(unit) then return end
-  if UnitIsPlayer and not UnitIsPlayer(unit) then return end
+  if not ns.Util.IsPlayerUnit(unit) then return end
   if UnitIsEnemy and not UnitIsEnemy("player", unit) then return end
   local name = ns.Util.FullUnitName(unit)
   local key = name and ns.Util.NameKey(name)
@@ -1136,6 +1145,7 @@ local function scanUnit(unit, source)
   local now = ns.Util.Now()
   local guid = UnitGUID and UnitGUID(unit)
   if ns.Util.IsSecret(guid) or type(guid) ~= "string" then guid = nil end
+  if guid and not ns.Util.IsPlayerGUID(guid) then return end
   if guid then rememberGUID(guid, key, name) end
   local class
   if UnitClass then _, class = UnitClass(unit) end
@@ -1183,6 +1193,12 @@ local function scanUnit(unit, source)
   live[key] = entry
 
   local isBounty = isBountyTarget(key) == true
+  if not isBounty and N.IsKOS(name) and ns.Bounties and ns.Bounties.PostKOS then
+    if ns.Bounties.PostKOS(name, true) then
+      bountyTargets = nil
+      isBounty = true
+    end
+  end
   entry.bounty = isBounty
   if not prev or (guid and prev.guid ~= guid) or now - (entry.storedAt or 0) >= 30 then
     storeSighting(entry)
@@ -1190,7 +1206,7 @@ local function scanUnit(unit, source)
   end
   if isBounty then
     if not entry.raidIcon or now - (entry.iconAt or 0) >= 5 then
-      entry.raidIcon = markSkullIfBounty(unit, key)
+      entry.raidIcon = readRaidIcon(unit)
       entry.iconAt = now
     end
   else
@@ -1307,11 +1323,7 @@ function N.Refresh()
               N.ToggleIgnore(self.targetName)
               queueRefresh()
             else
-              N.AddKOS(self.targetName)
-              if ns.MainWindow then
-                ns.MainWindow.Prefill(self.targetName)
-                ns.MainWindow.ShowTab(4)
-              end
+              postKosBounty(self.targetName, true)
               queueRefresh()
             end
           end
@@ -1326,7 +1338,7 @@ function N.Refresh()
           if self.itemKos and not self.itemBounty then GameTooltip:AddLine("Kill on sight", 0.95, 0.72, 0.22) end
           if self.itemIgnored then GameTooltip:AddLine("Ignored", 0.62, 0.62, 0.62) end
           GameTooltip:AddLine("Left-click: target", 0.7, 0.7, 0.7)
-          GameTooltip:AddLine("Right-click: post bounty & add KOS", 0.7, 0.7, 0.7)
+          GameTooltip:AddLine("Right-click: post Beri bounty & add KOS", 0.7, 0.7, 0.7)
           GameTooltip:AddLine("Alt+Right-click: " .. (self.itemIgnored and "unignore" or "ignore"), 0.7, 0.7, 0.7)
           GameTooltip:Show()
         end)

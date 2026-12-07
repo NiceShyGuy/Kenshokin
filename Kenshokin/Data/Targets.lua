@@ -7,6 +7,7 @@ local MAX_PROFILES, STALE = 2000, 90 * 86400
 function X.Get(key) return ns.DB.Get().targets[key] end
 
 function X.Touch(name, info)
+  if type(info) == "table" and info.guid and not ns.Util.IsPlayerGUID(info.guid) then return nil end
   name = ns.Util.SafeName(name)
   local key = name and ns.Util.NameKey(name)
   if not key then return nil end

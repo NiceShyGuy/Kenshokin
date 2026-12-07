@@ -246,7 +246,7 @@ local function getClassSel(classFile)
   return cached.bg, cached.border
 end
 
-local function paintRows(content, rows, onClick)
+local function paintRows(content, rows, onClick, onDoubleClick)
   for i, item in ipairs(rows) do
     local r = content.rows[i]
     if not r then
@@ -268,6 +268,9 @@ local function paintRows(content, rows, onClick)
       r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
       r:SetScript("OnClick", function(self, btn)
         if self._onClick then self._onClick(self._item, btn, self._idx) end
+      end)
+      r:SetScript("OnDoubleClick", function(self, btn)
+        if self._onDoubleClick then self._onDoubleClick(self._item, btn, self._idx) end
       end)
       content.rows[i] = r
     end
@@ -293,6 +296,7 @@ local function paintRows(content, rows, onClick)
     r._item = item
     r._idx = i
     r._onClick = onClick
+    r._onDoubleClick = onDoubleClick
     r.left:SetText(item.left or "")
     r.right:SetText(item.right or "")
     r.right:SetTextColor(C.gold[1], C.gold[2], C.gold[3])
@@ -469,10 +473,26 @@ local discordBtn = makeBtn(detailCard, "Copy for Discord", 130, 26, function()
 end)
 discordBtn:SetPoint("LEFT", closeClaimBtn, "RIGHT", 8, 0)
 
+local mapCycleKey, mapCycleIdx = nil, 0
 local mapBtn = makeBtn(detailCard, "Map", 90, 26, function()
   if not selectedReport then return end
-  if ns.Pins then ns.Pins.selectedTargetKey = selectedReport.targetKey end
-  local mapID, x, y = lastSightingLocation(selectedReport.targetKey)
+  local key = selectedReport.targetKey
+  if ns.Pins then ns.Pins.selectedTargetKey = key end
+  local db = ns.DB and ns.DB.Get and ns.DB.Get()
+  if db and db.settings and db.settings.heatMapAllPins == true and ns.Heat and ns.Heat.TargetPins then
+    local pins = ns.Heat.TargetPins(key, db.settings.mapWindow)
+    if #pins > 0 then
+      mapCycleIdx = (mapCycleKey == key) and ((mapCycleIdx % #pins) + 1) or 1
+      mapCycleKey = key
+      local pin = pins[mapCycleIdx]
+      if pin and pin.mapID then
+        openMapTo(pin.mapID, pin.x, pin.y)
+        return
+      end
+    end
+  end
+  mapCycleKey, mapCycleIdx = nil, 0
+  local mapID, x, y = lastSightingLocation(key)
   if mapID then openMapTo(mapID, x, y) end
 end)
 mapBtn:SetPoint("LEFT", discordBtn, "RIGHT", 8, 0)
@@ -659,7 +679,8 @@ attachTip(nearbyCB, "Nearby enemy frame", "Show the floating nearby enemy player
 
 addToggle("Hide Wanted nearby window", "disableWantedNearby", 420, -110, "Keep the WantedDeadOrDead nearby window hidden so it does not overlap Kenshokin's Nearby frame.")
 addToggle("Show tracking arrow", "targetArrow", 640, -14, "Show a directional arrow pointing toward your current target or an enemy targeting you. This beta feature is off by default.")
-addToggle("Max nameplate distance (41y)", "nameplateMaxDistance", 640, -46, "Runs /console nameplateMaxDistance 41 so enemy nameplates are detected at maximum range.")
+addToggle("Max nameplate distance (60y)", "nameplateMaxDistance", 640, -46, "Runs /console nameplateMaxDistance 60 so enemy nameplates are detected at maximum range.")
+addToggle("All heatmap pins", "heatMapAllPins", 640, -78, "Show every historical sighting pin per bounty target instead of only their last-seen location.")
 -- Bankai Hub enemy-list toggle is applied by the 3rd-party settings button.
 
 local dumpBtn = makeBtn(settingsCard, "Dump", 110, 28, function()
@@ -818,7 +839,21 @@ postLabel("Reason / Note", -138)
 local postNoteBox, postNote = makeInput(postCard, 480, 28)
 postNoteBox:SetPoint("TOPLEFT", 18, -158)
 
-local postSubmit = makeBtn(postCard, "Post Bounty", 140, 30, function()
+local editingReport = nil
+local postSubmit, postCancelEdit
+
+local function resetPostForm()
+  editingReport = nil
+  postName:SetText("")
+  postGold:SetText("")
+  postSilver:SetText("")
+  postCopper:SetText("")
+  postNote:SetText("")
+  if postSubmit and postSubmit.label then postSubmit.label:SetText("Post Bounty") end
+  if postCancelEdit then postCancelEdit:Hide() end
+end
+
+postSubmit = makeBtn(postCard, "Post Bounty", 140, 30, function()
   local name = postName:GetText()
   if not name or name == "" then return end
   local g = math.max(0, math.floor(tonumber(postGold:GetText()) or 0))
@@ -826,20 +861,73 @@ local postSubmit = makeBtn(postCard, "Post Bounty", 140, 30, function()
   local c = math.max(0, math.floor(tonumber(postCopper:GetText()) or 0))
   local amount = g * 10000 + s * 100 + c
   local reward = amount > 0 and { kind = "gold", amount = amount } or { kind = "none", amount = 0 }
-  local saved, postErr = ns.Bounties.Post(name, reward, postNote:GetText(), "kenshokin")
-  if saved and ns.Transport and ns.Transport.Flush then
-    ns.Transport.Flush()
+  local saved, postErr
+  local nameKey = ns.Util and ns.Util.NameKey and ns.Util.NameKey(name)
+  if editingReport and nameKey and nameKey == editingReport.targetKey and ns.Bounties and ns.Bounties.Update then
+    saved, postErr = ns.Bounties.Update(editingReport.id, reward, postNote:GetText())
+  else
+    saved, postErr = ns.Bounties.Post(name, reward, postNote:GetText(), "kenshokin")
+  end
+  if saved and ns.Transport then
+    if ns.Transport.Flush then ns.Transport.Flush() end
+    if ns.Transport.FlushDirect then ns.Transport.FlushDirect() end
   elseif not saved and postErr and ns.Util and ns.Util.Print then
     ns.Util.Print(postErr)
   end
-  postName:SetText("")
-  postGold:SetText("")
-  postSilver:SetText("")
-  postCopper:SetText("")
-  postNote:SetText("")
+  resetPostForm()
   M.ShowTab(1)
 end, true)
 postSubmit:SetPoint("TOPLEFT", 18, -198)
+
+postCancelEdit = makeBtn(postCard, "Cancel Edit", 110, 30, function()
+  resetPostForm()
+  M.ShowTab(1)
+end)
+postCancelEdit:SetPoint("LEFT", postSubmit, "RIGHT", 8, 0)
+postCancelEdit:Hide()
+
+local function isOwnEditableReport(report)
+  if type(report) ~= "table" or report.origin ~= "kenshokin" or report.state ~= "open" then return false end
+  local meKey = ns.Util and ns.Util.PlayerKey and ns.Util.PlayerKey()
+  if report.posterKey and meKey and report.posterKey == meKey then return true end
+  return ns.Util and ns.Util.SameCharacter and ns.Util.SameCharacter(report.poster, ns.Util.PlayerName()) or false
+end
+
+local function findEditableReport(item)
+  if type(item) ~= "table" then return nil end
+  if item.isSubRow then
+    return isOwnEditableReport(item.record) and item.record or nil
+  end
+  if isOwnEditableReport(item.record) then return item.record end
+  for _, rep in ipairs(item.entry and item.entry.reports or {}) do
+    if isOwnEditableReport(rep) then return rep end
+  end
+  return nil
+end
+
+local function editBoardReport(report)
+  if not report then return end
+  editingReport = report
+  postName:SetText(report.target or "")
+  local reward = report.reward or {}
+  local copper = (reward.kind == "gold") and math.max(0, math.floor(tonumber(reward.amount) or 0)) or 0
+  if copper > 0 then
+    local g = math.floor(copper / 10000)
+    local s = math.floor((copper % 10000) / 100)
+    local c = copper % 100
+    postGold:SetText(g > 0 and tostring(g) or "")
+    postSilver:SetText(s > 0 and tostring(s) or "")
+    postCopper:SetText(c > 0 and tostring(c) or "")
+  else
+    postGold:SetText("")
+    postSilver:SetText("")
+    postCopper:SetText("")
+  end
+  postNote:SetText(report.note or "")
+  postSubmit.label:SetText("Update Bounty")
+  postCancelEdit:Show()
+  M.ShowTab(4)
+end
 
 -- Refresh functions
 local function ageText(t)
@@ -1278,6 +1366,11 @@ function M.RefreshBounties()
     end
     selectedSingleReport = item.isSubRow == true
     selectBoardItem(item, idx)
+  end, function(item, btn)
+    if btn ~= "LeftButton" then return end
+    if (IsControlKeyDown and IsControlKeyDown()) or (IsAltKeyDown and IsAltKeyDown()) or (IsShiftKeyDown and IsShiftKeyDown()) then return end
+    local editable = findEditableReport(item)
+    if editable then editBoardReport(editable) end
   end)
   updateBoardButtons()
 end
@@ -1379,6 +1472,7 @@ end)
 function M.ShowTab(n)
   activeTab = tonumber(n) or 1
   if activeTab < 1 or activeTab > #pages then activeTab = 1 end
+  if activeTab ~= 4 and editingReport then resetPostForm() end
   for i, p in ipairs(pages) do
     p:SetShown(i == activeTab)
     local b = tabButtons[i]
@@ -1402,6 +1496,7 @@ function M.Toggle()
 end
 
 function M.Prefill(name)
+  resetPostForm()
   postName:SetText(name or "")
 end
 

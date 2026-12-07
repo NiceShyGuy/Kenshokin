@@ -93,6 +93,10 @@ local function upgrade(existing, report)
   if incoming >= current then
     existing.note = report.note or existing.note
     existing.sourceExpires = report.sourceExpires or existing.sourceExpires
+    if report.origin == "kenshokin" then
+      if report.created and report.created > (tonumber(existing.created) or 0) then existing.created = report.created end
+      if report.expires and report.expires > (tonumber(existing.expires) or 0) then existing.expires = report.expires end
+    end
     if report.reward then existing.reward = report.reward end
     existing.updated = math.max(current, incoming)
   end
@@ -155,7 +159,7 @@ function B.Post(target, reward, note, origin, originRef, verified, duration)
   local saved = save(report)
   if ns.Targets and ns.Targets.Touch then
     for _, unit in ipairs({ "target", "mouseover" }) do
-      if _G.UnitExists and _G.UnitExists(unit) and _G.UnitIsPlayer and _G.UnitIsPlayer(unit) then
+      if _G.UnitExists and _G.UnitExists(unit) and ns.Util.IsPlayerUnit(unit) then
         local uname = ns.Util.FullUnitName and ns.Util.FullUnitName(unit)
         if uname and ns.Util.NameKey(uname) == key then
           local _, classFile = _G.UnitClass and _G.UnitClass(unit)
@@ -175,10 +179,54 @@ function B.Post(target, reward, note, origin, originRef, verified, duration)
   return saved
 end
 
+function B.Update(reportID, reward, note, duration)
+  local db = ns.DB.Get()
+  local report = db and db.reports and db.reports[reportID]
+  if not report or report.origin ~= "kenshokin" or report.state ~= "open" then
+    return nil, "Bounty cannot be edited"
+  end
+  local meKey = ns.Util.PlayerKey()
+  if report.posterKey ~= meKey and not (ns.Util.SameCharacter and ns.Util.SameCharacter(report.poster, ns.Util.PlayerName())) then
+    return nil, "Only the bounty poster can edit this bounty"
+  end
+  local normalized = validReward(reward)
+  if not normalized then return nil, "Invalid reward" end
+  duration = tonumber(duration) or 30
+  if duration ~= 7 and duration ~= 14 and duration ~= 30 then return nil, "Invalid duration" end
+  local now = ns.Util.Now()
+  report.reward = normalized
+  report.note = ns.Util.Sanitize(note, 60)
+  report.created = now
+  report.expires = now + duration * DAY
+  report.sourceExpires = now + duration * DAY
+  report.updated = now
+  report.payoutObligation = obligation(report)
+  invalidateActive()
+  if ns.Beri then ns.Beri.Credit(report) else recalc(report.targetKey) end
+  ns.Events.Emit("BOUNTY_CHANGED", report)
+  if ns.Transport then ns.Transport.Send("BOUNTY", bountyFields(report), nil, nil, true) end
+  return report
+end
+
+function B.PostKOS(target, onlyIfNoActive)
+  target = ns.Util.SafeName(target)
+  local key = target and ns.Util.NameKey(target)
+  if not key or key == ns.Util.PlayerKey() then return nil, "Invalid target" end
+  if onlyIfNoActive and B.ForTarget(key) then return nil, "active" end
+  local meKey = ns.Util.PlayerKey()
+  local active = ensureActive()
+  for _, report in ipairs(active) do
+    if report.targetKey == key and report.origin == "kenshokin" and report.posterKey == meKey then
+      return report, "duplicate"
+    end
+  end
+  return B.Post(target, { kind = "none", amount = 0 }, "", "kenshokin")
+end
+
 local recentWire, lastWirePrune = {}, 0
 function B.ImportWire(fields, sender)
   if type(fields) ~= "table" or #fields ~= 12 or type(fields[1]) ~= "string" or #fields[1] > 80 then return false end
-  local wireKey = tostring(sender or "") .. "\0" .. fields[1]
+  local wireKey = tostring(sender or "") .. "\0" .. table.concat(fields, "\0")
   local now = ns.Util.Now()
   if now - lastWirePrune >= 120 then
     lastWirePrune = now
@@ -284,6 +332,7 @@ function B.Delete(reportID)
   end
   db.reports[reportID] = nil
   invalidateActive()
+  if key and type(db.kos) == "table" and not B.ForTarget(key) then db.kos[key] = nil end
   recalc(key)
   ns.Events.Emit("BOUNTY_CHANGED", report)
   return true
@@ -399,6 +448,9 @@ function B.SetState(reportID, state, actor)
     db.closed[reportID] = math.max(tonumber(report.expires) or 0, now + 7 * DAY)
   end
   invalidateActive()
+  if report.targetKey and (state == "paid" or state == "void" or state == "declined") and type(db.kos) == "table" and not B.ForTarget(report.targetKey) then
+    db.kos[report.targetKey] = nil
+  end
   recalc(report.targetKey)
   ns.Events.Emit("BOUNTY_CHANGED", report)
   return true

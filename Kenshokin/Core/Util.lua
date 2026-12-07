@@ -45,15 +45,37 @@ function U.KeyToRealmName(key, realm)
   return name
 end
 
+function U.IsPlayerGUID(guid)
+  return not U.IsSecret(guid) and type(guid) == "string" and guid:find("^Player%-") ~= nil
+end
+
+function U.IsPlayerUnit(unit)
+  if not unit or not UnitIsPlayer then return false end
+  local okPl, isPlayer = pcall(UnitIsPlayer, unit)
+  if not okPl or U.IsSecret(isPlayer) or isPlayer ~= true then return false end
+  if UnitIsOtherPlayersPet then
+    local okPet, isPet = pcall(UnitIsOtherPlayersPet, unit)
+    if okPet and not U.IsSecret(isPet) and isPet == true then return false end
+  end
+  if UnitGUID then
+    local okG, guid = pcall(UnitGUID, unit)
+    if okG and not U.IsSecret(guid) and type(guid) == "string" and guid ~= "" and not U.IsPlayerGUID(guid) then
+      return false
+    end
+  end
+  return true
+end
+
 local function unitNameIfGUID(unit, guid)
-  if not UnitGUID then return nil end
+  if not U.IsPlayerGUID(guid) or not UnitGUID then return nil end
+  if not U.IsPlayerUnit(unit) then return nil end
   local ok, ug = pcall(UnitGUID, unit)
   if not ok or U.IsSecret(ug) or ug ~= guid then return nil end
   return U.FullUnitName(unit)
 end
 
 function U.KeyFromGUID(guid)
-  if U.IsSecret(guid) or type(guid) ~= "string" then return nil end
+  if not U.IsPlayerGUID(guid) then return nil end
   local direct = unitNameIfGUID("target", guid) or unitNameIfGUID("mouseover", guid) or unitNameIfGUID("focus", guid)
   if not direct and C_NamePlate and type(C_NamePlate.GetNamePlates) == "function" then
     local ok, plates = pcall(C_NamePlate.GetNamePlates)

@@ -1,11 +1,21 @@
 # Change Log
 
+## 0.2.3
+
+- Removed automatic `SetRaidTarget` raid-marking on nearby bounty units to eliminate `[ADDON_ACTION_FORBIDDEN]` in WoW Forever `1.60.1`, while safely reading existing raid target icons with secret-value checks.
+- Added strict NPC protection (`Player-` GUID and `IsPlayerUnit` checks across Nearby, Enemy Statistics, Sightings, Targets, and kill attribution) plus load-time cleanup of non-player records so NPCs like Southsea Pirate are never tracked or counted.
+
 ## 0.2.2
 
 - Removed the `TARGETING YOU` overlay banner behind the Nearby window; Nearby rows targeting you now use a red background with the enemy's class-colored name.
 - Fixed WoW Forever multi-word enemy kill attribution (`PARTY_KILL`, `UNIT_DIED`, honor/hostile-death fallbacks, and GUID/surname matching) so winning a battle records the win in Enemy Statistics, auto-claims Beri, and marks Bounty Board entries `[KILLED]`.
 - Fixed `KenshokinNet` bounty broadcasting and login/reload catch-up sync: empty notes no longer drop wire encoding, clicking **Post Bounty** / **Reward Claimed** / tabs immediately flushes high-priority messages, `KenshokinNet` channel roster discovery + digest-based packed `CatchUp` pushes past active bounties and pulls missed bounties whenever any Kenshokin user reloads/relogs/relaunches, and closed-bounty tombstones prevent resurrected claims; also guarded Nearby drag/resize against combat lockdown (`ADDON_ACTION_BLOCKED`).
 - Fixed Nearby frame sizing so the resize grip adjusts width only while height dynamically grows/shrinks up to 9 players (with mouse-wheel scrolling up to 50 detected players when more than 9 are nearby).
+- Updated heatmap pins so each bounty target shows only their last-seen pin by default, and added an **All heatmap pins** toggle in Settings (with **Map** button cycling through all pins when enabled).
+- Right-clicking a player in Nearby or Enemy Statistics now automatically posts a Beri-only bounty (`kind = "none"`, no gold reward, no reason) and adds them to KOS without opening the main window, and legacy KOS entries (e.g. from older versions) are retroactively posted to the Bounty Board as Beri-only bounties when sighted.
+- Double-clicking a bounty you posted on the Bounty Board opens the Post tab pre-filled with that bounty's target, reward, and reason so you can update it and refresh its expiration timer.
+
+- Updated **Max nameplate distance** from Classic Era's `41y` cap to WoW Forever's `60y` maximum (`nameplateMaxDistance = 60`, restoring client default `45y` when toggled off).
 
 ## 0.2.1
 

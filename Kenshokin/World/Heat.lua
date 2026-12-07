@@ -25,26 +25,120 @@ local function openBoardTargets()
   return activeTargets
 end
 
+local function resolveSightingMap(sighting)
+  if type(sighting) ~= "table" then return nil end
+  local smap = tonumber(sighting.mapID)
+  if not smap and ns.Util and ns.Util.ZoneNameToMapID then
+    smap = ns.Util.ZoneNameToMapID(sighting.zoneName or sighting.zone)
+    if smap then sighting.mapID = smap end
+  end
+  if smap and type(sighting.x) == "number" and type(sighting.y) == "number" then
+    return smap
+  end
+  return nil
+end
+
+local function latestPinSighting(target)
+  if type(target) ~= "table" then return nil, nil end
+  local last = target.lastSighting
+  local lastMap = resolveSightingMap(last)
+  if lastMap then return last, lastMap end
+  local list = target.sightings
+  if type(list) ~= "table" or #list == 0 then return nil, nil end
+  local best, bestMap, bestT = nil, nil, -math.huge
+  for i = #list, 1, -1 do
+    local s = list[i]
+    local smap = resolveSightingMap(s)
+    if smap then
+      local t = tonumber(s.t) or 0
+      if not best or t > bestT then
+        best, bestMap, bestT = s, smap, t
+      end
+    end
+  end
+  return best, bestMap
+end
+
+local function showAllPins(db)
+  return db and db.settings and db.settings.heatMapAllPins == true
+end
+
+function ns.Heat.TargetPins(targetKey, window)
+  local db = ns.DB.Get()
+  local target = db and db.targets and db.targets[targetKey]
+  if not target then return {} end
+  local now = ns.Util.Now()
+  local limit = windowSeconds(window or (db.settings and db.settings.mapWindow) or "30d")
+  local allPins = showAllPins(db)
+  if not allPins then
+    local s, smap = latestPinSighting(target)
+    if s and smap then
+      return { { mapID = smap, x = s.x, y = s.y, t = tonumber(s.t) or 0 } }
+    end
+    return {}
+  end
+  local byCell, list = {}, target.sightings
+  if (not list or #list == 0) and type(target.lastSighting) == "table" then
+    list = { target.lastSighting }
+  end
+  for _, sighting in ipairs(list or {}) do
+    local smap = resolveSightingMap(sighting)
+    if smap then
+      local t = tonumber(sighting.t) or 0
+      local age = now - t
+      if age >= -300 and age <= limit then
+        local cellKey = string.format("%d:%d:%d", smap, math.floor(sighting.x * 25), math.floor(sighting.y * 25))
+        local prev = byCell[cellKey]
+        if not prev or t >= prev.t then
+          byCell[cellKey] = { mapID = smap, x = sighting.x, y = sighting.y, t = t }
+        end
+      end
+    end
+  end
+  local out = {}
+  for _, pin in pairs(byCell) do out[#out + 1] = pin end
+  if #out == 0 then
+    local s, smap = latestPinSighting(target)
+    if s and smap then
+      out[1] = { mapID = smap, x = s.x, y = s.y, t = tonumber(s.t) or 0 }
+    end
+  else
+    table.sort(out, function(a, b) return (a.t or 0) > (b.t or 0) end)
+  end
+  return out
+end
+
 function ns.Heat.ForMap(mapID, window)
-  local points, now, limit = {}, ns.Util.Now(), windowSeconds(window or (ns.DB.Get() and ns.DB.Get().settings.mapWindow) or "30d")
+  local db = ns.DB.Get()
+  local points, now, limit = {}, ns.Util.Now(), windowSeconds(window or (db and db.settings.mapWindow) or "30d")
   local activeTargets = openBoardTargets()
   local selKey = ns.Pins and ns.Pins.selectedTargetKey
-  for tkey, target in pairs(ns.DB.Get().targets) do
+  local allPins = showAllPins(db)
+  for tkey, target in pairs(db.targets) do
     if activeTargets[tkey] then
-      local list = target.sightings
-      if (not list or #list == 0) and type(target.lastSighting) == "table" then
-        list = { target.lastSighting }
-      end
-      for _, sighting in ipairs(list or {}) do
-        local age = now - (tonumber(sighting.t) or 0)
-        local smap = tonumber(sighting.mapID)
-        if not smap and ns.Util and ns.Util.ZoneNameToMapID then
-          smap = ns.Util.ZoneNameToMapID(sighting.zoneName or sighting.zone)
-          if smap then sighting.mapID = smap end
+      if allPins then
+        local list = target.sightings
+        if (not list or #list == 0) and type(target.lastSighting) == "table" then
+          list = { target.lastSighting }
         end
-        if smap == mapID and type(sighting.x) == "number" and type(sighting.y) == "number" and age >= -300 and (age <= limit or tkey == selKey) then
-          if not sighting.targetKey then sighting.targetKey = tkey end
-          points[#points + 1] = sighting
+        for _, sighting in ipairs(list or {}) do
+          local smap = resolveSightingMap(sighting)
+          if smap == mapID then
+            local age = now - (tonumber(sighting.t) or 0)
+            if age >= -300 and (age <= limit or tkey == selKey) then
+              if not sighting.targetKey then sighting.targetKey = tkey end
+              points[#points + 1] = sighting
+            end
+          end
+        end
+      else
+        local sighting, smap = latestPinSighting(target)
+        if sighting and smap == mapID then
+          local age = now - (tonumber(sighting.t) or 0)
+          if age >= -300 and (age <= limit or tkey == selKey) then
+            if not sighting.targetKey then sighting.targetKey = tkey end
+            points[#points + 1] = sighting
+          end
         end
       end
     end
@@ -56,11 +150,13 @@ function ns.Heat.Aggregates(mapID, window)
   local limit = windowSeconds(window or "30d")
   local cells, now, size = {}, ns.Util.Now(), 0.04
   local db = ns.DB.Get()
+  local allPins = showAllPins(db)
   for _, sighting in ipairs(ns.Heat.ForMap(mapID, window)) do
     local age = now - (tonumber(sighting.t) or 0)
     if age <= limit then
       local tkey = sighting.targetKey or (sighting.target and ns.Util.NameKey(sighting.target))
-      local key = tkey or (math.floor(sighting.x / size) * 100 + math.floor(sighting.y / size))
+      local gridKey = math.floor(sighting.x / size) * 100 + math.floor(sighting.y / size)
+      local key = allPins and gridKey or (tkey or gridKey)
       local cell = cells[key] or { x = sighting.x, y = sighting.y, count = 0, latest = 0, reporters = {}, byTarget = {} }
       cell.count = cell.count + 1
       local t = tonumber(sighting.t) or 0
@@ -137,12 +233,13 @@ if ns.Events and ns.Events.On then
 end
 
 function ns.Heat.Stitched(window)
-  local cacheKey = tostring(window or "")
+  local db = ns.DB.Get()
+  if not db then return {} end
+  local allPins = showAllPins(db)
+  local cacheKey = tostring(window or "") .. ":" .. (allPins and "1" or "0")
   local cached = stitchedCache[cacheKey]
   local nowTick = GetTime and GetTime() or 0
   if cached and nowTick - cached.at < 300 then return cached.cells end
-  local db = ns.DB.Get()
-  if not db then return {} end
   local now = ns.Util.Now()
   local limit = windowSeconds(window or (db.settings and db.settings.mapWindow) or "30d")
   local activeTargets = openBoardTargets()
@@ -150,17 +247,20 @@ function ns.Heat.Stitched(window)
   local selKey = ns.Pins and ns.Pins.selectedTargetKey
   for tkey, target in pairs(db.targets) do
     if activeTargets[tkey] then
-      local list = target.sightings
-      if (not list or #list == 0) and type(target.lastSighting) == "table" then
-        list = { target.lastSighting }
+      local totalSeen = (type(target.sightings) == "table" and #target.sightings > 0) and #target.sightings or 1
+      local list
+      if allPins then
+        list = target.sightings
+        if (not list or #list == 0) and type(target.lastSighting) == "table" then
+          list = { target.lastSighting }
+        end
+      else
+        local s = latestPinSighting(target)
+        if s then list = { s } end
       end
       for _, sighting in ipairs(list or {}) do
-        local mapID = tonumber(sighting.mapID)
-        if not mapID and ns.Util and ns.Util.ZoneNameToMapID then
-          mapID = ns.Util.ZoneNameToMapID(sighting.zoneName or sighting.zone)
-          if mapID then sighting.mapID = mapID end
-        end
-        if mapID and type(sighting.x) == "number" and type(sighting.y) == "number" then
+        local mapID = resolveSightingMap(sighting)
+        if mapID then
           local age = now - (tonumber(sighting.t) or now)
           if age >= -300 and (age <= limit or tkey == selKey) then
             local cells = cellsByMap[mapID]
@@ -172,7 +272,7 @@ function ns.Heat.Stitched(window)
               cells[key] = cell
             end
             local t = tonumber(sighting.t) or now
-            cell.count = cell.count + 1
+            cell.count = cell.count + (allPins and 1 or totalSeen)
             if t >= cell.latest then
               cell.latest = t
               cell.x, cell.y = sighting.x, sighting.y
@@ -185,6 +285,11 @@ function ns.Heat.Stitched(window)
                 name = target.name,
                 class = target.class,
                 level = target.level,
+                race = target.race,
+                guild = target.guild,
+                wins = target.kills or 0,
+                losses = target.deaths or 0,
+                sightingsCount = totalSeen,
                 t = t,
                 sighting = sighting,
               }

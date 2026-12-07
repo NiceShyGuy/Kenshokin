@@ -3,7 +3,7 @@ local _, ns = ...
 ns.Tooltip = {}
 
 local function lineFor(unit)
-  if not unit or not UnitIsPlayer or not UnitIsPlayer(unit) or not UnitName then return nil end
+  if not unit or not ns.Util.IsPlayerUnit(unit) or not UnitName then return nil end
   local name = ns.Util.FullUnitName(unit)
   local key = name and ns.Util.NameKey(name)
   if not key or not ns.DB.Get() then return nil end

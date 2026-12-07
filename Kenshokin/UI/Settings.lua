@@ -4,7 +4,7 @@ ns.SettingsUI = {}
 local S = ns.SettingsUI
 local BOOLS = {
   popup = true, popupFlash = true, spyBridge = true, guildSync = true, guildDiscovery = true,
-  groupSync = true, sound = true, flash = true, heatMap = true, bankaiChannel = true,
+  groupSync = true, sound = true, flash = true, heatMap = true, heatMapAllPins = true, bankaiChannel = true,
   bankaiLanes = true, shareSightings = true, privacyCoords = true, nearby = true, proofShots = true, disableWantedNearby = true, disableBankaiEnemyList = true,
   targetArrow = true,
   nameplateMaxDistance = true,
@@ -56,12 +56,15 @@ function S.Set(key, value)
   if key == "disableWantedNearby" then
     if ns.WantedAdapter and ns.WantedAdapter.SyncNearbyWindow then ns.WantedAdapter.SyncNearbyWindow() end
   elseif key == "nameplateMaxDistance" then
-    if SetCVar then pcall(SetCVar, "nameplateMaxDistance", value and 41 or 20) end
+    if SetCVar then
+      pcall(SetCVar, "nameplateMaxDistance", value and 60 or (GetCVarDefault and tonumber(GetCVarDefault("nameplateMaxDistance")) or 45))
+    end
   elseif key == "disableBankaiEnemyList" then
     local scout = _G.BankaiHub and _G.BankaiHub.Scout
     if scout and type(scout.Set) == "function" then pcall(scout.Set, value ~= true) end
   end
-  if key == "heatMap" then
+  if key == "heatMap" or key == "heatMapAllPins" then
+    if ns.Heat and ns.Heat.Invalidate then ns.Heat.Invalidate() end
     if ns.MapBlizzard then
       ns.MapBlizzard.last = nil
       if ns.MapBlizzard.Refresh then ns.MapBlizzard.Refresh() end
