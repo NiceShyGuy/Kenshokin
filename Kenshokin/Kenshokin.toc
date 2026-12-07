@@ -5,7 +5,7 @@
 ## X-Category: PvP
 ## IconTexture: Interface/AddOns/Kenshokin/Icon
 ## Author: NiceShyGuy
-## Version: 0.2.3
+## Version: 0.2.5
 ## SavedVariables: KenshokinDB
 ## SavedVariablesPerCharacter: KenshokinCharDB
 ## OptionalDeps: LayerSwap, OpenMap, WantedDeadOrDead, BankaiHub, HeadHunter, ShortestPathForever

@@ -35,6 +35,7 @@ function P.ImportClaim(fields, sender)
   local claimedAt = tonumber(fields[3])
   if not report or not ns.Util.SameCharacter(fields[2], sender) or not claimedAt then return false end
   if math.abs(ns.Util.Now() - claimedAt) > 300 then return false end
+  if ns.Util.SameCharacter(sender, report.poster) then return false end
   if report.state == "open" then ns.Bounties.Settle(report.targetKey, sender, true) end
   if ns.Beri and report.targetKey then
     local db = ns.DB.Get()
@@ -53,6 +54,7 @@ local function finishPaid(report, confidence, quiet)
   report.payConfidence = confidence
   if not quiet and ns.Transport then ns.Transport.Send("PAID", { report.id, report.paidAt }) end
   if ns.Dunning then ns.Dunning.Clear(report) end
+  if ns.Mail and ns.Mail.RemoveReport then ns.Mail.RemoveReport(report.id) end
   ns.Bounties.Delete(report.id)
   return true
 end
@@ -66,7 +68,8 @@ end
 function P.ConfirmReceived(reportID)
   local report = ns.DB.Get().reports[reportID]
   if not report then return false end
-  local hasKill = P.HasConfirmedKill(report.targetKey)
+  if ns.Util.SameCharacter(report.poster, ns.Util.PlayerName()) then return false end
+  local hasKill = P.HasConfirmedKill(report.targetKey, report)
   if report.state ~= "claimed" and report.state ~= "dispute" and not (report.state == "open" and hasKill) then
     return false
   end
@@ -76,35 +79,97 @@ function P.ConfirmReceived(reportID)
   return finishPaid(report, report.verified and "hunter-confirmed" or "manual")
 end
 
-function P.NoteInbox(sender, subject, money)
-  if type(subject) ~= "string" then return false end
-  local id = subject:match("Kenshokin bounty%s+(%S+)")
-  local report = id and ns.DB.Get().reports[id]
-  if not report then return false end
-  report.inboxMatch = { sender = sender, money = money, at = ns.Util.Now() }
-  ns.Events.Emit("PAYMENT_MATCH", report)
-  if (report.state == "claimed" or report.state == "dispute") and ns.Util.SameCharacter(sender, report.poster) then
-    local owed = (report.reward and report.reward.kind == "gold") and (tonumber(report.reward.amount) or 0) or 0
-    if owed == 0 or (tonumber(money) or 0) >= owed then
-      report.state = "paid"
-      return finishPaid(report, "poster-mail", false)
-    end
+local function canAutoSettleMail(rep, sender, daysLeft, exactSubject)
+  if type(rep) ~= "table" then return false end
+  local me = ns.Util.PlayerName()
+  if ns.Util.SameCharacter(rep.poster, me) then return false end
+  if not ns.Util.SameCharacter(sender, rep.poster) then return false end
+  local hasKill = P.HasConfirmedKill(rep.targetKey, rep)
+  if rep.state ~= "claimed" and rep.state ~= "dispute" and not (rep.state == "open" and hasKill) then
+    return false
+  end
+  if not (ns.Util.SameCharacter(me, rep.hunter) or hasKill) then return false end
+  if not exactSubject and type(daysLeft) == "number" and daysLeft > 0 and daysLeft < 29 and rep.created then
+    local approxSentAt = ns.Util.Now() - (30 - daysLeft) * 86400
+    if approxSentAt < (tonumber(rep.created) or 0) - 3600 then return false end
   end
   return true
 end
 
-ns.Events.On("MAIL_MATCH", function(sender, subject, money)
-  P.NoteInbox(sender, subject, money)
+local function mailRewardSatisfied(rep, subject, money, hasItem, exactSubject)
+  local reward = rep and rep.reward or {}
+  if reward.kind == "gold" then
+    local owed = tonumber(reward.amount) or 0
+    if owed <= 0 then return exactSubject end
+    if money < owed then return false end
+    if exactSubject or money == owed then return true end
+    local subjLower = type(subject) == "string" and subject:lower() or ""
+    local targetLower = type(rep.target) == "string" and rep.target:lower() or ""
+    return (targetLower ~= "" and subjLower:find(targetLower, 1, true) ~= nil)
+      or subjLower:find("bounty", 1, true) ~= nil
+      or subjLower:find("kenshokin", 1, true) ~= nil
+  elseif reward.kind == "item" then
+    if (hasItem or 0) <= 0 then return false end
+    if exactSubject then return true end
+    local subjLower = type(subject) == "string" and subject:lower() or ""
+    local targetLower = type(rep.target) == "string" and rep.target:lower() or ""
+    return (targetLower ~= "" and subjLower:find(targetLower, 1, true) ~= nil)
+      or subjLower:find("bounty", 1, true) ~= nil
+      or subjLower:find("kenshokin", 1, true) ~= nil
+  end
+  return exactSubject
+end
+
+function P.NoteInbox(sender, subject, money, hasItem, daysLeft)
+  sender = ns.Util.Unsecret(sender, "string")
+  subject = ns.Util.Unsecret(subject, "string") or ""
+  money = tonumber(ns.Util.Unsecret(money, "number")) or 0
+  hasItem = tonumber(ns.Util.Unsecret(hasItem, "number")) or 0
+  daysLeft = tonumber(ns.Util.Unsecret(daysLeft, "number"))
+  if not sender or ns.Util.SameCharacter(sender, ns.Util.PlayerName()) then return false end
+
+  local db = ns.DB.Get()
+  local reports = db and db.reports or {}
+  local id = subject:match("Kenshokin bounty%s+(%S+)")
+  local report = id and reports[id]
+  if report then
+    report.inboxMatch = { sender = sender, money = money, at = ns.Util.Now() }
+    ns.Events.Emit("PAYMENT_MATCH", report)
+    if canAutoSettleMail(report, sender, daysLeft, true) and mailRewardSatisfied(report, subject, money, hasItem, true) then
+      report.state = "paid"
+      finishPaid(report, "poster-mail", false)
+      ns.Util.Print(string.format("Auto-processed bounty reward from %s for %s; bounty closed.", tostring(sender), tostring(report.target or report.id)))
+    end
+    return true
+  end
+
+  if money <= 0 and hasItem <= 0 then return false end
+  for _, rep in pairs(reports) do
+    if canAutoSettleMail(rep, sender, daysLeft, false) and mailRewardSatisfied(rep, subject, money, hasItem, false) then
+      rep.inboxMatch = { sender = sender, money = money, at = ns.Util.Now() }
+      ns.Events.Emit("PAYMENT_MATCH", rep)
+      rep.state = "paid"
+      finishPaid(rep, "poster-mail", false)
+      ns.Util.Print(string.format("Auto-processed bounty reward from %s for %s; bounty closed.", tostring(sender), tostring(rep.target or rep.id)))
+      return true
+    end
+  end
+  return false
+end
+
+ns.Events.On("MAIL_MATCH", function(sender, subject, money, _, hasItem, daysLeft)
+  P.NoteInbox(sender, subject, money, hasItem, daysLeft)
 end)
 
 function P.ImportPaid(fields, sender)
   if type(fields) ~= "table" or #fields ~= 2 then return false end
   local report, paidAt = ns.DB.Get().reports[fields[1]], tonumber(fields[2])
-  if not report or not ns.Util.SameCharacter(sender, report.poster) or not paidAt then return false end
+  if not report or not paidAt then return false end
+  if not (ns.Util.SameCharacter(sender, report.poster) or ns.Util.SameCharacter(sender, report.hunter)) then return false end
   if math.abs(ns.Util.Now() - paidAt) > 300 then return false end
   if report.state == "claimed" or report.state == "dispute" then
     report.state, report.paidAt = "paid", paidAt
-    return finishPaid(report, "poster", true)
+    return finishPaid(report, ns.Util.SameCharacter(sender, report.poster) and "poster" or "hunter", true)
   end
   return true
 end
@@ -211,20 +276,24 @@ function P.RecordKill(key, hunter)
   if not report then return false end
   P.recentKills[key] = now
   local db = ns.DB.Get()
-  if db then
+  local targetReports = {}
+  local hunterKey = ns.Util.NameKey(hunter)
+  if ns.Bounties and ns.Bounties.List then
+    for _, r in ipairs(ns.Bounties.List()) do
+      if r.targetKey == key and not (r.posterKey and r.posterKey == hunterKey) and not ns.Util.SameCharacter(r.poster, hunter) then
+        targetReports[#targetReports + 1] = r
+      end
+    end
+  end
+  local settled, claimableCount = ns.Bounties.Settle(key, hunter, false)
+  if db and (claimableCount == nil or claimableCount > 0) then
     db.confirmedKills = db.confirmedKills or {}
     db.confirmedKills[key] = { at = now, hunter = hunter }
   end
-  local targetReports = {}
-  if ns.Bounties and ns.Bounties.List then
-    for _, r in ipairs(ns.Bounties.List()) do
-      if r.targetKey == key then targetReports[#targetReports + 1] = r end
-    end
-  end
-  if #targetReports == 0 then targetReports[1] = report end
-  local settled = ns.Bounties.Settle(key, hunter, false)
   local victimName = report.target or key
-  queueProofShot(hunter, victimName, targetReports)
+  if #targetReports > 0 and (claimableCount == nil or claimableCount > 0) then
+    queueProofShot(hunter, victimName, targetReports)
+  end
   local bh = _G.BankaiHub
   if type(bh) == "table" and type(bh.Data) == "table" and type(bh.Data.BountyFor) == "function" and type(bh.Data.Claim) == "function" then
     local ok, bid = pcall(bh.Data.BountyFor, key, ns.Util.PlayerName())
@@ -239,6 +308,7 @@ function P.RecordKill(key, hunter)
 end
 
 function P.OnPartyKill(attackerGUID, victimGUID)
+  if ns.Util.InPvPInstance() then return false end
   if ns.Util.IsSecret(attackerGUID) or not ns.Util.IsPlayerGUID(victimGUID) then return false end
   local hunter = hunterFromAttacker(attackerGUID)
   local key = select(1, ns.Util.KeyFromGUID(victimGUID))
@@ -249,12 +319,15 @@ function P.OnPartyKill(attackerGUID, victimGUID)
   return P.RecordKill(key, hunter)
 end
 
-function P.HasConfirmedKill(targetKey)
+function P.HasConfirmedKill(targetKey, report)
   local db = ns.DB.Get()
   if not db or type(db.confirmedKills) ~= "table" then return false end
   local entry = db.confirmedKills[targetKey]
   if type(entry) ~= "table" then return false end
   if entry.hunter and not ns.Util.SameCharacter(entry.hunter, ns.Util.PlayerName()) then return false end
+  if type(report) == "table" and tonumber(report.created) and tonumber(entry.at) and tonumber(entry.at) < tonumber(report.created) then
+    return false
+  end
   return true
 end
 
@@ -278,29 +351,45 @@ end
 
 function P.RequestClaimMail(report, reports)
   if type(report) ~= "table" then return false, "Select a bounty first." end
-  if not P.HasConfirmedKill(report.targetKey) then
+  if not P.HasConfirmedKill(report.targetKey, report) then
     return false, "No confirmed kill recorded in combat log for " .. tostring(report.target) .. "."
   end
   local list = (type(reports) == "table" and #reports > 0) and reports or { report }
+  local me = ns.Util.PlayerName()
   local nativeSent = false
   local candidates = {}
+  local sawSelfOnly = false
   for _, rep in ipairs(list) do
     if type(rep) == "table" then
-      if submitNativeClaim(rep) then nativeSent = true end
       local p = ns.Util.SafeName(rep.poster)
-      if p and p ~= "Unknown" then
-        candidates[#candidates + 1] = { report = rep, poster = p }
+      if p and ns.Util.SameCharacter(p, me) then
+        sawSelfOnly = true
+      else
+        if submitNativeClaim(rep) then nativeSent = true end
+        if p and p ~= "Unknown" then
+          candidates[#candidates + 1] = { report = rep, poster = p }
+        end
       end
     end
   end
-  if not MailFrame or not MailFrame.IsShown or not MailFrame:IsShown() then
-    if nativeSent then
-      return true, "Native BankaiHub claim sent. Open a mailbox to also prepare the claim mail for " .. tostring(report.poster or "the bounty poster") .. "."
-    end
-    return false, "Open a mailbox first to prepare the claim mail for " .. tostring(report.poster or "the bounty poster") .. "."
-  end
   if #candidates == 0 then
+    if sawSelfOnly then
+      return false, "You cannot claim mail for a bounty you posted yourself."
+    end
     return false, "Bounty poster unknown; cannot prepare mail."
+  end
+  if not MailFrame or not MailFrame.IsShown or not MailFrame:IsShown() then
+    if ns.Mail and ns.Mail.Queue then
+      for _, c in ipairs(candidates) do
+        local body = ns.Mail.ClaimBody and ns.Mail.ClaimBody(c.report)
+          or string.format("Kenshokin confirmed kill in combat log for %s (bounty %s) by %s.", tostring(c.report.target), tostring(c.report.id), me)
+        ns.Mail.Queue(c.poster, ns.Mail.Subject(c.report.id), 0, c.report.id, "claim", body)
+      end
+    end
+    if nativeSent then
+      return true, "Native BankaiHub claim sent. Claim mail queued; open a mailbox to prepare the claim mail for " .. tostring(candidates[1].poster) .. "."
+    end
+    return true, "Claim mail queued for " .. tostring(candidates[1].poster) .. ". Open a mailbox to prefill and send."
   end
   local chosen = candidates[1]
   for _, c in ipairs(candidates) do
@@ -310,11 +399,13 @@ function P.RequestClaimMail(report, reports)
     end
   end
   local rep, poster = chosen.report, chosen.poster
-  local body = string.format("Kenshokin confirmed kill in combat log for %s (bounty %s) by %s.", tostring(rep.target), tostring(rep.id), ns.Util.PlayerName())
+  local body = string.format("Kenshokin confirmed kill in combat log for %s (bounty %s) by %s.", tostring(rep.target), tostring(rep.id), me)
+  if ns.Mail and ns.Mail.SwitchToSendTab then ns.Mail.SwitchToSendTab() end
   if SendMailNameEditBox and SendMailSubjectEditBox then
     SendMailNameEditBox:SetText(poster)
     SendMailSubjectEditBox:SetText(ns.Mail.Subject(rep.id))
     if SendMailBodyEditBox then SendMailBodyEditBox:SetText(body) end
+    if MoneyInputFrame_SetCopper and SendMailMoney then MoneyInputFrame_SetCopper(SendMailMoney, 0) end
     rep.mailPrepared = true
     if #candidates > 1 then
       local prepared, nextPoster = 0, nil

@@ -7,7 +7,7 @@ local SV_ACCOUNT = "KenshokinDB"
 local SV_CHAR = "KenshokinCharDB"
 local LEGACY_ACCOUNT = "KenshokinDB"
 local LEGACY_CHAR = "KenshokinCharDB"
-local SCHEMA = 7
+local SCHEMA = 8
 local TABLES = {
   "bounties", "targets", "reports", "bans", "peers", "confirmedKills", "enemySightings",
   "sightings", "claims", "mailQueue", "knownGuilds", "stats", "assemblies", "kos", "ignored", "closed",
@@ -164,9 +164,44 @@ function D.Init()
       end
     end
   end
-  local settings = tableOrEmpty(db, "settings")
+    local settings = tableOrEmpty(db, "settings")
   defaults(settings)
   if scrubReports(db.reports) > 0 then recovered = true end
+  local me = ns.Util and ns.Util.PlayerName and ns.Util.PlayerName()
+  local meKey = ns.Util and ns.Util.PlayerKey and ns.Util.PlayerKey()
+  local now = ns.Util and ns.Util.Now and ns.Util.Now() or 0
+  if type(db.reports) == "table" then
+    for id, report in pairs(db.reports) do
+      if type(report) == "table" and report.state == "claimed" then
+        local sameHunter = (report.posterKey and report.hunterKey and report.posterKey == report.hunterKey)
+          or (report.poster and report.hunter and ns.Util.SameCharacter(report.poster, report.hunter))
+        if sameHunter then
+          if report.origin == "kenshokin" then
+            db.closed = db.closed or {}
+            db.closed[id] = math.max(tonumber(report.expires) or 0, now + 7 * 86400)
+          end
+          db.reports[id] = nil
+        end
+      end
+    end
+  end
+  if type(db.mailQueue) == "table" then
+    for i = #db.mailQueue, 1, -1 do
+      local entry = db.mailQueue[i]
+      local drop = type(entry) ~= "table" or (me and entry.name and ns.Util.SameCharacter(entry.name, me))
+      if not drop and entry.reportID then
+        local rep = db.reports and db.reports[entry.reportID]
+        if type(rep) ~= "table" or (meKey and rep.posterKey == meKey) or (me and ns.Util.SameCharacter(rep.poster, me)) then
+          drop = true
+        end
+      end
+      if drop then
+        table.remove(db.mailQueue, i)
+      elseif entry.kind == "dunning" or entry.kind == "claim" then
+        entry.copper = 0
+      end
+    end
+  end
   scrubEnemySightings(db)
   db.bounties = db.reports
   db.schema = SCHEMA

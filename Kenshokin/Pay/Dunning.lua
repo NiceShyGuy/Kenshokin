@@ -9,13 +9,20 @@ local function obligated(report)
 end
 
 function D.OnClaim(report)
-  if not obligated(report) or report.dunningHeld then return end
+  if type(report) ~= "table" or report.dunningHeld then return end
+  if not (ns.Bounties and ns.Bounties.HasReward(report)) then return end
   if not ns.Util.SameCharacter(report.hunter, ns.Util.PlayerName()) then return end
-  ns.Mail.Queue(report.poster, ns.Mail.Subject(report.id), report.reward.amount, report.id, "dunning")
-  report.notifiedAt = report.notifiedAt or {}
-  report.notifiedAt.channel = ns.Util.Now()
-  report.notifiedAt.mail = ns.Util.Now()
-  report.noticeDelivered = true
+  if report.posterKey and report.hunterKey and report.posterKey == report.hunterKey then return end
+  local poster = ns.Util.SafeName(report.poster)
+  if not poster or poster == "Unknown" or ns.Util.SameCharacter(poster, ns.Util.PlayerName()) then return end
+  if not ns.Mail or not ns.Mail.Queue then return end
+  local body = ns.Mail.ClaimBody and ns.Mail.ClaimBody(report) or nil
+  if ns.Mail.Queue(poster, ns.Mail.Subject(report.id), 0, report.id, "claim", body) then
+    report.notifiedAt = report.notifiedAt or {}
+    report.notifiedAt.channel = ns.Util.Now()
+    report.notifiedAt.mail = ns.Util.Now()
+    report.noticeDelivered = true
+  end
 end
 
 function D.Clear(report)

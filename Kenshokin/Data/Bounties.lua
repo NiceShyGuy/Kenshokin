@@ -159,15 +159,16 @@ function B.Post(target, reward, note, origin, originRef, verified, duration)
   local saved = save(report)
   if ns.Targets and ns.Targets.Touch then
     for _, unit in ipairs({ "target", "mouseover" }) do
-      if _G.UnitExists and _G.UnitExists(unit) and ns.Util.IsPlayerUnit(unit) then
+      if _G.UnitExists and ns.Util.Bool(_G.UnitExists(unit)) == true and ns.Util.IsPlayerUnit(unit) then
         local uname = ns.Util.FullUnitName and ns.Util.FullUnitName(unit)
         if uname and ns.Util.NameKey(uname) == key then
           local _, classFile = _G.UnitClass and _G.UnitClass(unit)
-          local race = _G.UnitRace and _G.UnitRace(unit) or nil
-          local rawLevel = _G.UnitLevel and tonumber(_G.UnitLevel(unit)) or 0
-          local level = (rawLevel and rawLevel > 0) and rawLevel or nil
-          local guild = _G.GetGuildInfo and _G.GetGuildInfo(unit) or nil
-          local guid = _G.UnitGUID and _G.UnitGUID(unit) or nil
+          classFile = ns.Util.Unsecret(classFile, "string")
+          local race = _G.UnitRace and ns.Util.Unsecret(_G.UnitRace(unit), "string") or nil
+          local rawLevel = _G.UnitLevel and ns.Util.Unsecret(_G.UnitLevel(unit), "number") or 0
+          local level = rawLevel > 0 and rawLevel or nil
+          local guild = _G.GetGuildInfo and ns.Util.Unsecret(_G.GetGuildInfo(unit), "string") or nil
+          local guid = _G.UnitGUID and ns.Util.Unsecret(_G.UnitGUID(unit), "string") or nil
           ns.Targets.Touch(target, { class = classFile, level = level, race = race, guild = guild, guid = guid })
           break
         end
@@ -353,31 +354,53 @@ function B.Settle(targetKey, hunter, quiet)
   local db, now = ns.DB.Get(), ns.Util.Now()
   local hunterName = ns.Util.SafeName(hunter) or ns.Util.PlayerName()
   local hunterKey = ns.Util.NameKey(hunterName)
-  if not db or not targetKey or not hunterKey then return false end
-  local open = {}
+  if not db or not targetKey or not hunterKey then return false, 0 end
+  local claimable, selfPosted = {}, {}
   for _, report in pairs(db.reports) do
     if report.targetKey == targetKey and report.state == "open" and active(report, now) then
-      open[#open + 1] = report
+      if (report.posterKey and report.posterKey == hunterKey) or ns.Util.SameCharacter(report.poster, hunterName) then
+        selfPosted[#selfPosted + 1] = report
+      else
+        claimable[#claimable + 1] = report
+      end
     end
   end
-  if #open == 0 then return false end
+  if #claimable == 0 and #selfPosted == 0 then return false, 0 end
   if ns.Beri then ns.Beri.CollectTarget(targetKey, hunterName) end
-  for _, report in ipairs(open) do
-    report.hunter, report.hunterKey, report.claimedAt, report.updated = hunterName, hunterKey, now, now
-    if not quiet and ns.Transport then ns.Transport.Send("CLAIM", { report.id, hunterName, now }) end
-    if B.HasReward(report) then
-      report.state = "claimed"
-      report.expires = math.max(tonumber(report.expires) or 0, now + 7 * DAY)
-      if ns.Dunning then ns.Dunning.OnClaim(report) end
-      ns.Events.Emit("CLAIM_CHANGED", report)
-    else
-      db.reports[report.id] = nil
-      ns.Events.Emit("BOUNTY_CHANGED", report)
+  for _, report in ipairs(selfPosted) do
+    if report.origin == "kenshokin" then
+      db.closed = db.closed or {}
+      db.closed[report.id] = math.max(tonumber(report.expires) or 0, now + 7 * DAY)
+      if not quiet and ns.Transport and ns.Util.SameCharacter(hunterName, ns.Util.PlayerName()) then
+        ns.Transport.Send("REMOVE", { report.id, "withdrawn" })
+      end
+    end
+    db.reports[report.id] = nil
+    ns.Events.Emit("BOUNTY_CHANGED", report)
+  end
+  if #claimable > 0 then
+    for _, report in ipairs(claimable) do
+      report.hunter, report.hunterKey, report.claimedAt, report.updated = hunterName, hunterKey, now, now
+      if not quiet and ns.Transport then ns.Transport.Send("CLAIM", { report.id, hunterName, now }) end
+      if B.HasReward(report) then
+        report.state = "claimed"
+        report.expires = math.max(tonumber(report.expires) or 0, now + 7 * DAY)
+        if ns.Dunning then ns.Dunning.OnClaim(report) end
+        ns.Events.Emit("CLAIM_CHANGED", report)
+      else
+        if report.origin == "kenshokin" then
+          db.closed = db.closed or {}
+          db.closed[report.id] = math.max(tonumber(report.expires) or 0, now + 7 * DAY)
+        end
+        db.reports[report.id] = nil
+        ns.Events.Emit("BOUNTY_CHANGED", report)
+      end
     end
   end
   invalidateActive()
+  if type(db.kos) == "table" and not B.ForTarget(targetKey) then db.kos[targetKey] = nil end
   recalc(targetKey)
-  return true
+  return true, #claimable
 end
 
 function B.Sweep()

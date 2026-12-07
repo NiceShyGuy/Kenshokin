@@ -20,7 +20,7 @@ function X.Touch(name, info)
   target.heat = type(target.heat) == "table" and target.heat or {}
   target.sightings = type(target.sightings) == "table" and target.sightings or {}
   for field, value in pairs(info or {}) do
-    if value ~= nil and field ~= "sightings" and field ~= "beri" then target[field] = value end
+    if value ~= nil and not ns.Util.IsSecret(value) and field ~= "sightings" and field ~= "beri" then target[field] = value end
   end
   db.targets[key] = target
   return target

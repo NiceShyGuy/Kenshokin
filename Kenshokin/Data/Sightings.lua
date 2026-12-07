@@ -54,25 +54,35 @@ end
 local function playerPosition()
   if not C_Map or type(C_Map.GetBestMapForUnit) ~= "function" or type(C_Map.GetPlayerMapPosition) ~= "function" then return nil end
   local ok, mapID = pcall(C_Map.GetBestMapForUnit, "player")
-  if not ok or not mapID then return nil end
+  mapID = ok and ns.Util.Unsecret(mapID, "number") or nil
+  if not mapID then return nil end
   local posOK, position = pcall(C_Map.GetPlayerMapPosition, mapID, "player")
-  if not posOK or not position or type(position.GetXY) ~= "function" then return mapID end
+  if not posOK or ns.Util.IsSecret(position) or not position or type(position.GetXY) ~= "function" then return mapID end
   local xyOK, x, y = pcall(position.GetXY, position)
   if not xyOK then return mapID end
-  return mapID, tonumber(x), tonumber(y)
+  x, y = ns.Util.Unsecret(x, "number"), ns.Util.Unsecret(y, "number")
+  return mapID, x, y
 end
 
 local function spot(unit)
-  if not unit or not ns.Util.IsPlayerUnit(unit) or UnitIsUnit(unit, "player") then return end
-  if UnitCanAttack and not UnitCanAttack("player", unit) then return end
+  if ns.Util.InPvPInstance() then return end
+  if not unit or not ns.Util.IsPlayerUnit(unit) then return end
+  local isSelf = UnitIsUnit and ns.Util.Bool(UnitIsUnit(unit, "player"))
+  if isSelf == true then return end
+  if UnitCanAttack and ns.Util.Bool(UnitCanAttack("player", unit)) == false then return end
   local name = ns.Util.FullUnitName(unit)
   if not name then return end
   local className, classFile = UnitClass(unit)
-  local race = UnitRace and UnitRace(unit) or nil
-  local rawLevel = UnitLevel and tonumber(UnitLevel(unit)) or 0
-  local level = rawLevel and rawLevel > 0 and rawLevel or nil
-  local _, guild = nil, GetGuildInfo and GetGuildInfo(unit) or nil
-  local target = ns.Targets.Touch(name, { class = classFile or className, level = level, race = race, guild = guild, zone = GetZoneText(), faction = UnitFactionGroup and select(1, UnitFactionGroup(unit)) or nil, guid = UnitGUID and UnitGUID(unit) or nil })
+  className = ns.Util.Unsecret(className, "string")
+  classFile = ns.Util.Unsecret(classFile, "string")
+  local race = UnitRace and ns.Util.Unsecret(UnitRace(unit), "string") or nil
+  local rawLevel = UnitLevel and ns.Util.Unsecret(UnitLevel(unit), "number") or 0
+  local level = rawLevel > 0 and rawLevel or nil
+  local _, guild = nil, GetGuildInfo and ns.Util.Unsecret(GetGuildInfo(unit), "string") or nil
+  local zone = GetZoneText and ns.Util.Unsecret(GetZoneText(), "string") or nil
+  local faction = UnitFactionGroup and ns.Util.Unsecret(select(1, UnitFactionGroup(unit)), "string") or nil
+  local guid = UnitGUID and ns.Util.Unsecret(UnitGUID(unit), "string") or nil
+  local target = ns.Targets.Touch(name, { class = classFile or className, level = level, race = race, guild = guild, zone = zone, faction = faction, guid = guid })
   if not target then return end
   local now = ns.Util.Now()
   local key = UnitGUID and UnitGUID(unit) or unit
@@ -87,7 +97,7 @@ local function spot(unit)
   if not bounty and db and type(db.kos) == "table" and db.kos[target.key] and ns.Bounties.PostKOS then
     bounty = ns.Bounties.PostKOS(target.name, true)
   end
-  local record = { t = now, targetKey = target.key, by = ns.Util.PlayerName(), mapID = mapID, x = x, y = y, zoneName = GetZoneText(), layer = bounty and layer or nil, layerSource = bounty and layerSource or nil }
+  local record = { t = now, targetKey = target.key, by = ns.Util.PlayerName(), mapID = mapID, x = x, y = y, zoneName = zone, layer = bounty and layer or nil, layerSource = bounty and layerSource or nil }
   if layer and ns.Layer and ns.Layer.NoteLayer then ns.Layer.NoteLayer(layer, record.zoneName, layerSource or "local") end
   remember(target, record)
   if not bounty or (ns.Util.IsEnemyTarget and not ns.Util.IsEnemyTarget(target)) or now - (target.lastBroadcast or 0) < THROTTLE then return end
@@ -166,22 +176,23 @@ function S.Init()
     S.elapsed = (S.elapsed or 0) + elapsed
     if S.elapsed < 0.5 then return end
     S.elapsed = 0
+    if ns.Util.InPvPInstance() then return end
     if not C_NamePlate or type(C_NamePlate.GetNamePlates) ~= "function" then return end
     local ok, plates = pcall(C_NamePlate.GetNamePlates)
     if not ok or type(plates) ~= "table" then return end
     local now, budget = ns.Util.Now(), 3
     for _, plate in ipairs(plates) do
       local unit = type(plate) == "table" and (plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit))
-      if unit and budget > 0 and ns.Util.IsPlayerUnit(unit) and not UnitIsUnit(unit, "player") and (not UnitCanAttack or UnitCanAttack("player", unit)) then
-        local guid = UnitGUID and UnitGUID(unit)
-        if not ns.Util.IsSecret(guid) then
-          local key = type(guid) == "string" and guid or unit
+      local isSelf = UnitIsUnit and ns.Util.Bool(UnitIsUnit(unit, "player"))
+      local canAttack = not UnitCanAttack or ns.Util.Bool(UnitCanAttack("player", unit)) ~= false
+      if unit and budget > 0 and ns.Util.IsPlayerUnit(unit) and isSelf ~= true and canAttack then
+        local guid = UnitGUID and ns.Util.Unsecret(UnitGUID(unit), "string")
+        local key = guid or unit
           if not lastSpot[key] or now - lastSpot[key] >= RESCAN then
             spot(unit)
             lastSpot[key] = now
             budget = budget - 1
           end
-        end
       end
     end
     if now - lastSpotPrune >= 120 then

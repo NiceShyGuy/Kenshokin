@@ -169,6 +169,31 @@ function U.IsSecret(value)
   return type(issecretvalue) == "function" and issecretvalue(value) and true or false
 end
 
+function U.Unsecret(value, expectedType)
+  if U.IsSecret(value) then return nil end
+  if expectedType and type(value) ~= expectedType then return nil end
+  return value
+end
+
+function U.Bool(value)
+  if U.IsSecret(value) or type(value) ~= "boolean" then return nil end
+  return value
+end
+
+function U.InPvPInstance()
+  if IsInInstance then
+    local ok, inInst, kind = pcall(IsInInstance)
+    if ok and not U.IsSecret(inInst) and inInst == true and not U.IsSecret(kind) and (kind == "pvp" or kind == "arena") then
+      return true
+    end
+  end
+  if C_PvP and C_PvP.IsBattleground then
+    local ok, bg = pcall(C_PvP.IsBattleground)
+    if ok and not U.IsSecret(bg) and bg == true then return true end
+  end
+  return false
+end
+
 function U.PlayerName()
   return U.FullUnitName("player") or "Unknown"
 end

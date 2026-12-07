@@ -497,11 +497,24 @@ local mapBtn = makeBtn(detailCard, "Map", 90, 26, function()
 end)
 mapBtn:SetPoint("LEFT", discordBtn, "RIGHT", 8, 0)
 
+local function hasNonSelfReport(report, reports)
+  local me = ns.Util and ns.Util.PlayerName and ns.Util.PlayerName()
+  local list = (type(reports) == "table" and #reports > 0) and reports or (report and { report } or {})
+  for _, rep in ipairs(list) do
+    if type(rep) == "table" and not (me and ns.Util.SameCharacter(rep.poster, me)) then
+      return true
+    end
+  end
+  return false
+end
+
 local function updateBoardButtons()
   local hasSel = selectedReport ~= nil
-  local hasKill = hasSel and ns.Payments and ns.Payments.HasConfirmedKill and ns.Payments.HasConfirmedKill(selectedReport.targetKey) or false
-  setBtnEnabled(claimBtn, hasKill)
-  setBtnEnabled(closeClaimBtn, hasKill)
+  local reports = (not selectedSingleReport and selectedEntry and selectedEntry.reports) or nil
+  local hasKill = hasSel and ns.Payments and ns.Payments.HasConfirmedKill and ns.Payments.HasConfirmedKill(selectedReport.targetKey, selectedReport) or false
+  local canClaim = hasKill and hasNonSelfReport(selectedReport, reports)
+  setBtnEnabled(claimBtn, canClaim)
+  setBtnEnabled(closeClaimBtn, canClaim)
   setBtnEnabled(discordBtn, hasKill)
   setBtnEnabled(mapBtn, hasSel and lastSightingLocation(selectedReport.targetKey) ~= nil)
 end
@@ -1104,7 +1117,7 @@ local function updateDetailText()
   local s = target and target.lastSighting
   local layerValue = type(s) == "table" and s.layer or nil
   local layerPart = layerValue and layerValue ~= "" and (" | Layer " .. tostring(layerValue)) or ""
-  local killed = r.state == "claimed" or (ns.Payments and ns.Payments.HasConfirmedKill and ns.Payments.HasConfirmedKill(r.targetKey))
+  local killed = r.state == "claimed" or (ns.Payments and ns.Payments.HasConfirmedKill and ns.Payments.HasConfirmedKill(r.targetKey, r))
   local status = killed and "KILLED" or r.state
   local posterPart, sourcePart, beriAmt, rewardText, mailPart
   if selectedSingleReport or not selectedEntry then
@@ -1285,7 +1298,7 @@ function M.RefreshBounties()
       local guildPart = (target and target.guild and target.guild ~= "") and (" <" .. target.guild .. ">") or ""
       local loc = placeText(entry.targetKey)
       local locPart = loc ~= "" and (" | " .. loc) or ""
-      local hasKill = ns.Payments and ns.Payments.HasConfirmedKill and ns.Payments.HasConfirmedKill(r.targetKey)
+      local hasKill = ns.Payments and ns.Payments.HasConfirmedKill and ns.Payments.HasConfirmedKill(r.targetKey, r)
       local killed = r.state == "claimed" or hasKill
       local killedTag = killed and "  [KILLED]" or ""
       local anyMailPrepared = false
@@ -1327,7 +1340,8 @@ function M.RefreshBounties()
           elseif not ns.Beri then
             subBeri = 100
           end
-          local subKilledTag = (subReport.state == "claimed" or hasKill) and "  [KILLED]" or ""
+          local subHasKill = ns.Payments and ns.Payments.HasConfirmedKill and ns.Payments.HasConfirmedKill(subReport.targetKey, subReport)
+          local subKilledTag = (subReport.state == "claimed" or subHasKill) and "  [KILLED]" or ""
           local subMailTag = subReport.mailPrepared and "  [Mail Prepared]" or ""
           rows[#rows + 1] = {
             isSubRow = true,

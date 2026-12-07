@@ -1,5 +1,13 @@
 # Change Log
 
+## 0.2.5
+
+- Fixed bounty kill & mailbox reward handling: posters killing their own bounty targets still collect the target's total Beri and close out their own bounty without generating/queuing self-mail (while keeping other posters' gold/item bounties on multi-poster targets claimable as `[KILLED]`); non-poster kills auto-claim Beri, mark `[KILLED]` while keeping secondary gold/item bounties listed, switch to Send Mail with `0` copper prefilled on mailbox open, and auto-close bounties when matching reward mail arrives in the inbox or **Reward Claimed** is clicked.
+
+## 0.2.4
+
+- Paused Nearby, target arrow, sighting capture, and bounty kill attribution inside Battlegrounds/Arenas and hardened unit/map/class/level/name reads against `1.60.1` secret values to eliminate Battleground errors.
+
 ## 0.2.3
 
 - Removed automatic `SetRaidTarget` raid-marking on nearby bounty units to eliminate `[ADDON_ACTION_FORBIDDEN]` in WoW Forever `1.60.1`, while safely reading existing raid target icons with secret-value checks.

@@ -8,7 +8,7 @@ local function visible(report, filters)
   if mode == "hide" and not report.verified then return false end
   if filters.state == "board" then
     local isOwnClaim = (report.state == "claimed" or report.state == "dispute")
-      and ((ns.Payments and ns.Payments.HasConfirmedKill and ns.Payments.HasConfirmedKill(report.targetKey))
+      and ((ns.Payments and ns.Payments.HasConfirmedKill and ns.Payments.HasConfirmedKill(report.targetKey, report))
         or (ns.Util and ns.Util.SameCharacter and ns.Util.SameCharacter(report.hunter, ns.Util.PlayerName())))
     if report.state ~= "open" and not isOwnClaim then return false end
   elseif filters.state and filters.state ~= "any" and report.state ~= filters.state then
@@ -44,14 +44,15 @@ end
 local function playerPos()
   if not C_Map or type(C_Map.GetBestMapForUnit) ~= "function" then return nil end
   local ok, mapID = pcall(C_Map.GetBestMapForUnit, "player")
-  if not ok or not mapID then return nil end
-  local zone = type(GetRealZoneText) == "function" and GetRealZoneText() or nil
+  mapID = ok and ns.Util.Unsecret(mapID, "number") or nil
+  if not mapID then return nil end
+  local zone = type(GetRealZoneText) == "function" and ns.Util.Unsecret(GetRealZoneText(), "string") or nil
   if type(C_Map.GetPlayerMapPosition) ~= "function" then return mapID, nil, nil, zone end
   local posOK, position = pcall(C_Map.GetPlayerMapPosition, mapID, "player")
-  if not posOK or not position or type(position.GetXY) ~= "function" then return mapID, nil, nil, zone end
+  if not posOK or ns.Util.IsSecret(position) or not position or type(position.GetXY) ~= "function" then return mapID, nil, nil, zone end
   local xyOK, x, y = pcall(position.GetXY, position)
   if not xyOK then return mapID, nil, nil, zone end
-  return mapID, tonumber(x), tonumber(y), zone
+  return mapID, ns.Util.Unsecret(x, "number"), ns.Util.Unsecret(y, "number"), zone
 end
 
 local function targetSeenTime(targetKey)

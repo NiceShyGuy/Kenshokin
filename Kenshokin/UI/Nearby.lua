@@ -145,7 +145,7 @@ local function platesShown()
 end
 
 local function levelDifficultyHex(level)
-  local lvl = tonumber(level) or 0
+  local lvl = ns.Util.Unsecret(level, "number") or 0
   if lvl <= 0 then return "ffff1a1a", "??" end
   local c
   if type(_G.GetQuestDifficultyColor) == "function" then
@@ -156,7 +156,7 @@ local function levelDifficultyHex(level)
     if ok and type(res) == "table" and res.r then c = res end
   end
   if not c then
-    local me = (_G.UnitLevel and _G.UnitLevel("player")) or 60
+    local me = (_G.UnitLevel and ns.Util.Unsecret(_G.UnitLevel("player"), "number")) or 60
     local diff = lvl - me
     local green = (type(_G.GetQuestGreenRange) == "function" and _G.GetQuestGreenRange()) or 7
     if diff >= 5 then c = { r = 1.0, g = 0.1, b = 0.1 }
@@ -184,7 +184,8 @@ local function roleFor(class, unit)
       if role == "TANK" then return 3 end
     end
   end
-  return ROLE_PRIORITY[class] or 2
+  class = ns.Util.Unsecret(class, "string")
+  return (class and ROLE_PRIORITY[class]) or 2
 end
 
 local function unitDistanceSq(unit)
@@ -292,15 +293,15 @@ function N.ToggleKOS(name)
 end
 
 local function targetUnit(unit)
-  if not (UnitExists and UnitExists(unit)) then return nil end
-  local name = (ns.Util and ns.Util.FullUnitName and ns.Util.FullUnitName(unit)) or (UnitName and UnitName(unit))
-  if type(name) ~= "string" or name == "" then return nil end
+  if not (UnitExists and ns.Util.Bool(UnitExists(unit)) == true) then return nil end
+  local name = ns.Util and ns.Util.FullUnitName and ns.Util.FullUnitName(unit)
+  if not name then return nil end
   local class
   if UnitClass then
     local _, className = UnitClass(unit)
-    class = className
+    class = ns.Util.Unsecret(className, "string")
   end
-  local level = UnitLevel and tonumber(UnitLevel(unit)) or 0
+  local level = UnitLevel and ns.Util.Unsecret(UnitLevel(unit), "number") or 0
   local isTargetingPlayer = UnitIsUnit and UnitIsUnit(unit .. "target", "player")
   return {
     name = name,
@@ -340,8 +341,9 @@ local function getMapGeometry(mapID)
   local function worldPoint(x, y)
     local point = CreateVector2D(x, y)
     local ok, continent, pos = pcall(C_Map.GetWorldPosFromMapPos, mapID, point)
-    if ok and continent and pos and type(pos.x) == "number" and type(pos.y) == "number" then
-      return continent, pos.x, pos.y
+    if ok and not ns.Util.IsSecret(continent) and continent and not ns.Util.IsSecret(pos) and pos then
+      local px, py = ns.Util.Unsecret(pos.x, "number"), ns.Util.Unsecret(pos.y, "number")
+      if px and py then return continent, px, py end
     end
   end
 
@@ -363,22 +365,23 @@ end
 
 local function targetBearing(target)
   if not (target and target.unit and UnitPosition and GetPlayerFacing) then return nil end
-  if UnitExists and not UnitExists(target.unit) then return nil end
+  if UnitExists and ns.Util.Bool(UnitExists(target.unit)) ~= true then return nil end
 
   local playerOK, px, py, _, playerMapID = pcall(UnitPosition, "player")
   local targetOK, tx, ty, _, targetMapID = pcall(UnitPosition, target.unit)
-  if not (playerOK and targetOK and type(px) == "number" and type(py) == "number"
-      and type(tx) == "number" and type(ty) == "number" and type(playerMapID) == "number"
-      and playerMapID == targetMapID) then
+  px, py, playerMapID = playerOK and ns.Util.Unsecret(px, "number"), playerOK and ns.Util.Unsecret(py, "number"), playerOK and ns.Util.Unsecret(playerMapID, "number")
+  tx, ty, targetMapID = targetOK and ns.Util.Unsecret(tx, "number"), targetOK and ns.Util.Unsecret(ty, "number"), targetOK and ns.Util.Unsecret(targetMapID, "number")
+  if not (px and py and tx and ty and playerMapID and targetMapID and playerMapID == targetMapID) then
     return nil
   end
 
-  local unitName = (ns.Util and ns.Util.FullUnitName and ns.Util.FullUnitName(target.unit)) or (UnitName and UnitName(target.unit))
-  if unitName ~= target.name then return nil end
+  local unitName = ns.Util and ns.Util.FullUnitName and ns.Util.FullUnitName(target.unit)
+  if not unitName or unitName ~= target.name then return nil end
 
   local geometry = getMapGeometry(playerMapID)
   local facingOK, facing = pcall(GetPlayerFacing)
-  if not (geometry and facingOK and type(facing) == "number") then return nil end
+  facing = facingOK and ns.Util.Unsecret(facing, "number")
+  if not (geometry and facing) then return nil end
 
   local dx, dy = tx - px, ty - py
   local east = (dx * geometry.ex + dy * geometry.ey) / math.sqrt(geometry.ex ^ 2 + geometry.ey ^ 2)
@@ -390,6 +393,7 @@ local function targetBearing(target)
 end
 
 local function getClassColor(cls)
+  cls = ns.Util.Unsecret(cls, "string")
   if not cls then return nil end
   local cc = _G.RAID_CLASS_COLORS and _G.RAID_CLASS_COLORS[cls]
   if cc then return cc end
@@ -404,6 +408,10 @@ end
 
 local function updateTargetArrow()
   if not arrowFrame then return end
+  if ns.Util.InPvPInstance() then
+    if arrowFrame:IsShown() then arrowFrame:Hide() end
+    return
+  end
   local db = ns.DB and ns.DB.Get and ns.DB.Get()
   if not testTracker and db and db.settings and db.settings.targetArrow == false then
     if arrowFrame:IsShown() then arrowFrame:Hide() end
@@ -465,14 +473,14 @@ local function storeSighting(info, winDelta, lossDelta)
   prev = prev or {}
   db.enemySightings[info.key] = {
     key = info.key,
-    name = info.name or prev.name,
-    guid = info.guid or prev.guid,
-    class = info.class or prev.class,
-    level = info.level or prev.level,
-    zone = info.zone or prev.zone,
+    name = ns.Util.Unsecret(info.name, "string") or ns.Util.Unsecret(prev.name, "string"),
+    guid = ns.Util.Unsecret(info.guid, "string") or ns.Util.Unsecret(prev.guid, "string"),
+    class = ns.Util.Unsecret(info.class, "string") or ns.Util.Unsecret(prev.class, "string"),
+    level = ns.Util.Unsecret(info.level, "number") or ns.Util.Unsecret(prev.level, "number"),
+    zone = ns.Util.Unsecret(info.zone, "string") or ns.Util.Unsecret(prev.zone, "string"),
     lastSeen = info.lastSeen or prev.lastSeen or ns.Util.Now(),
-    x = info.x or prev.x,
-    y = info.y or prev.y,
+    x = ns.Util.Unsecret(info.x, "number") or ns.Util.Unsecret(prev.x, "number"),
+    y = ns.Util.Unsecret(info.y, "number") or ns.Util.Unsecret(prev.y, "number"),
     wins = (tonumber(prev.wins) or 0) + (winDelta or 0),
     losses = (tonumber(prev.losses) or 0) + (lossDelta or 0),
   }
@@ -526,11 +534,13 @@ local function targetInfo(key, fallbackName)
   if zone ~= "" and rx and ry then
     zone = string.format("%s (%.0f, %.0f)", zone, rx, ry)
   end
+  local class = ns.Util.Unsecret(type(rec) == "table" and rec.class or nil, "string") or ns.Util.Unsecret(type(target) == "table" and target.class or nil, "string")
+  local level = ns.Util.Unsecret(type(rec) == "table" and rec.level or nil, "number") or ns.Util.Unsecret(type(target) == "table" and target.level or nil, "number") or 0
   return {
     key = key,
     name = name,
-    class = (type(rec) == "table" and rec.class) or (type(target) == "table" and target.class),
-    level = tonumber(type(rec) == "table" and rec.level) or tonumber(type(target) == "table" and target.level) or 0,
+    class = class,
+    level = level,
     zone = zone,
     lastSeen = tonumber(type(rec) == "table" and rec.lastSeen) or tonumber(type(target) == "table" and target.lastSeen) or 0,
     wins = tonumber(type(rec) == "table" and rec.wins) or tonumber(type(target) == "table" and target.kills) or 0,
@@ -1006,7 +1016,7 @@ local function resolveEnemyName(rawName)
 end
 
 function N.RecordWin(key, fullName, info)
-  if not key then return false end
+  if not key or ns.Util.InPvPInstance() then return false end
   if info and info.guid and not ns.Util.IsPlayerGUID(info.guid) then return false end
   local now = ns.Util.Now()
   if recentWins[key] and now - recentWins[key] < 10 then return false end
@@ -1044,8 +1054,8 @@ function N.RecordWin(key, fullName, info)
 end
 
 local function pickDeadEngagedEnemy()
-  if UnitExists and UnitExists("target") and ns.Util.IsPlayerUnit("target")
-      and UnitIsEnemy and UnitIsEnemy("player", "target") and unitDead("target") then
+  if UnitExists and ns.Util.Bool(UnitExists("target")) == true and ns.Util.IsPlayerUnit("target")
+      and (not UnitIsEnemy or ns.Util.Bool(UnitIsEnemy("player", "target")) ~= false) and unitDead("target") then
     local name = ns.Util.FullUnitName("target")
     local key = name and ns.Util.NameKey(name)
     if key then return key, name, live[key] end
@@ -1065,13 +1075,14 @@ local function pickDeadEngagedEnemy()
 end
 
 function N.OnSecretPartyKill()
+  if ns.Util.InPvPInstance() then return false end
   local key, name, entry = pickDeadEngagedEnemy()
   if key then return N.RecordWin(key, name, entry) end
   return false
 end
 
 function N.OnUnitDied(guid)
-  if not ns.Util.IsPlayerGUID(guid) then return false end
+  if ns.Util.InPvPInstance() or not ns.Util.IsPlayerGUID(guid) then return false end
   local key, fullName = ns.Util.KeyFromGUID(guid)
   if not key or not isKnownEnemy(key) then return false end
   local now = ns.Util.Now()
@@ -1086,7 +1097,7 @@ function N.OnUnitDied(guid)
 end
 
 function N.OnCombatMessage(event, msg)
-  if ns.Util.IsSecret(msg) or type(msg) ~= "string" then return false end
+  if ns.Util.InPvPInstance() or ns.Util.IsSecret(msg) or type(msg) ~= "string" then return false end
   if event == "CHAT_MSG_COMBAT_HONOR_GAIN" then
     local victim = msg:match("^(.-)%s+dies,")
     if not victim then return false end
@@ -1113,7 +1124,7 @@ function N.OnCombatMessage(event, msg)
 end
 
 function N.OnPvPKillCredit()
-  if not GetPVPLifetimeStats then return false end
+  if ns.Util.InPvPInstance() or not GetPVPLifetimeStats then return false end
   local ok, hk = pcall(GetPVPLifetimeStats)
   if not ok or ns.Util.IsSecret(hk) or type(hk) ~= "number" then return false end
   if lastHKs == nil then
@@ -1131,9 +1142,11 @@ function N.OnPvPKillCredit()
 end
 
 local function scanUnit(unit, source)
-  if not unit or not UnitExists or not UnitExists(unit) then return end
+  if ns.Util.InPvPInstance() then return end
+  if not unit or not UnitExists or ns.Util.Bool(UnitExists(unit)) ~= true then return end
   if not ns.Util.IsPlayerUnit(unit) then return end
-  if UnitIsEnemy and not UnitIsEnemy("player", unit) then return end
+  if UnitIsEnemy and ns.Util.Bool(UnitIsEnemy("player", unit)) == false then return end
+  if UnitCanAttack and ns.Util.Bool(UnitCanAttack("player", unit)) == false then return end
   local name = ns.Util.FullUnitName(unit)
   local key = name and ns.Util.NameKey(name)
   if not key then return end
@@ -1143,23 +1156,31 @@ local function scanUnit(unit, source)
   end
   source = source or "target"
   local now = ns.Util.Now()
-  local guid = UnitGUID and UnitGUID(unit)
-  if ns.Util.IsSecret(guid) or type(guid) ~= "string" then guid = nil end
+  local guid = UnitGUID and ns.Util.Unsecret(UnitGUID(unit), "string")
   if guid and not ns.Util.IsPlayerGUID(guid) then return end
   if guid then rememberGUID(guid, key, name) end
   local class
   if UnitClass then _, class = UnitClass(unit) end
-  local level = UnitLevel and tonumber(UnitLevel(unit)) or 0
-  local zone = GetRealZoneText and GetRealZoneText() or ""
+  class = ns.Util.Unsecret(class, "string")
+  local level = UnitLevel and ns.Util.Unsecret(UnitLevel(unit), "number") or 0
+  local zone = GetRealZoneText and ns.Util.Unsecret(GetRealZoneText(), "string") or ""
   local px, py
   if C_Map and C_Map.GetBestMapForUnit and C_Map.GetPlayerMapPosition then
     local okMap, mapID = pcall(C_Map.GetBestMapForUnit, "player")
-    if okMap and mapID then
+    mapID = okMap and ns.Util.Unsecret(mapID, "number") or nil
+    if mapID then
       local okPos, pos = pcall(C_Map.GetPlayerMapPosition, mapID, "player")
-      if okPos and pos then
+      if okPos and not ns.Util.IsSecret(pos) and pos then
         local vx, vy
-        if pos.GetXY then vx, vy = pos:GetXY() else vx, vy = pos.x, pos.y end
-        if type(vx) == "number" and type(vy) == "number" then
+        if pos.GetXY then
+          local okXY
+          okXY, vx, vy = pcall(pos.GetXY, pos)
+          if not okXY then vx, vy = nil, nil end
+        else
+          vx, vy = pos.x, pos.y
+        end
+        vx, vy = ns.Util.Unsecret(vx, "number"), ns.Util.Unsecret(vy, "number")
+        if vx and vy then
           px, py = math.floor(vx * 100 + 0.5), math.floor(vy * 100 + 0.5)
         end
       end
@@ -1181,7 +1202,8 @@ local function scanUnit(unit, source)
 
   local prev = live[key]
   local entry = prev or { key = key, sources = {}, storedAt = 0, iconAt = 0 }
-  entry.name, entry.class, entry.zone = name, class, zone
+  local prevClass = prev and ns.Util.Unsecret(prev.class, "string") or nil
+  entry.name, entry.class, entry.zone = name, class or prevClass, zone
   entry.guid = guid or entry.guid
   entry.x, entry.y = px or entry.x, py or entry.y
   entry.level = level > 0 and level or nil
@@ -1226,7 +1248,7 @@ local function scanUnit(unit, source)
       queueRefresh()
     end
   end
-  if prev and (prev.targetingMe ~= targetingMe or prev.class ~= class or prev.level ~= entry.level or prev.bounty ~= isBounty) then
+  if prev and (prev.targetingMe ~= targetingMe or prevClass ~= entry.class or prev.level ~= entry.level or prev.bounty ~= isBounty) then
     queueRefresh()
   end
   return key
@@ -1234,7 +1256,7 @@ end
 
 local plateSeen = {}
 local function scanPlates()
-  if not (C_NamePlate and C_NamePlate.GetNamePlates) then return end
+  if ns.Util.InPvPInstance() or not (C_NamePlate and C_NamePlate.GetNamePlates) then return end
   local ok, plates = pcall(C_NamePlate.GetNamePlates)
   if not ok or type(plates) ~= "table" then return end
   for k in pairs(plateSeen) do plateSeen[k] = nil end
@@ -1276,12 +1298,13 @@ function N.SetEnabled(enabled)
   local db = ns.DB and ns.DB.Get and ns.DB.Get()
   if db and db.settings then db.settings.nearby = enabled == true end
   if not frame then return end
+  local show = enabled == true and not ns.Util.InPvPInstance()
   if InCombatLockdown and InCombatLockdown() then
-    frame.pendingEnabled = enabled == true
+    frame.pendingEnabled = show
     return
   end
   frame.pendingEnabled = nil
-  if enabled then frame:Show(); N.Refresh() else frame:Hide() end
+  if show then frame:Show(); N.Refresh() else frame:Hide() end
 end
 
 function N.Refresh()
@@ -1667,6 +1690,12 @@ function N.Init()
     elseif event == "PLAYER_TARGET_CHANGED" then scanUnit("target", "target")
     elseif event == "UPDATE_MOUSEOVER_UNIT" then scanUnit("mouseover", "mouseover")
     elseif event == "PLAYER_ENTERING_WORLD" then
+      if ns.Util.InPvPInstance() then
+        for k in pairs(live) do live[k] = nil end
+        for k in pairs(recentEngaged) do recentEngaged[k] = nil end
+        if arrowFrame and arrowFrame:IsShown() then arrowFrame:Hide() end
+      end
+      N.SetEnabled(N.IsEnabled())
       if GetPVPLifetimeStats then
         local okHK, hk = pcall(GetPVPLifetimeStats)
         if okHK and not ns.Util.IsSecret(hk) and type(hk) == "number" then lastHKs = hk end
@@ -1674,7 +1703,7 @@ function N.Init()
     elseif event == "PLAYER_REGEN_DISABLED" then
       lastCombatAt = ns.Util.Now()
     elseif event == "PARTY_KILL" then
-      if ns.Util.IsSecret(a) or ns.Util.IsSecret(b) then return end
+      if ns.Util.InPvPInstance() or ns.Util.IsSecret(a) or ns.Util.IsSecret(b) then return end
       local me = UnitGUID and UnitGUID("player")
       local pet = UnitGUID and UnitGUID("pet")
       if me and (a == me or (pet and a == pet)) and b then
@@ -1685,6 +1714,7 @@ function N.Init()
         if key then lastLossAt = ns.Util.Now(); storeSighting({ key = key, name = fullName or key, lastSeen = lastLossAt }, 0, 1); N.Refresh() end
       end
     elseif event == "PLAYER_DEAD" then
+      if ns.Util.InPvPInstance() then return end
       local now = ns.Util.Now()
       if now - lastLossAt >= 3 then
         for _, entry in pairs(live) do
@@ -1704,9 +1734,8 @@ function N.Init()
         savePos()
       end
       if frame.pendingEnabled ~= nil then
-        local on = frame.pendingEnabled
         frame.pendingEnabled = nil
-        if on then frame:Show() else frame:Hide() end
+        N.SetEnabled(N.IsEnabled())
       end
       N.Refresh()
     elseif a then
@@ -1715,6 +1744,7 @@ function N.Init()
     end
   end)
   watcher:SetScript("OnUpdate", function(self, elapsed)
+    if ns.Util.InPvPInstance() then return end
     elapsed = elapsed or 0
     self.plateT = (self.plateT or 0) + elapsed
     if self.plateT >= PLATE_SCAN_INTERVAL then
