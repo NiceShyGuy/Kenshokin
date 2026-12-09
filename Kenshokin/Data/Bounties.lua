@@ -5,6 +5,47 @@ local B = ns.Bounties
 local DAY = 86400
 local ACTIVE = { open = true, claimed = true, dispute = true }
 
+-- Bulk imports (companion addon saved variables) add many reports at once. During a
+-- bulk run the per-report change events are coalesced into one event at the end.
+local bulkDepth, bulkChanged, bulkTargets = 0, false, nil
+
+local function emitChanged(report)
+  if bulkDepth > 0 then
+    bulkChanged = true
+    if type(report) == "table" and type(report.target) == "string" and report.target ~= "" then
+      bulkTargets = bulkTargets or {}
+      bulkTargets[report.target] = true
+    end
+    return
+  end
+  ns.Events.Emit("BOUNTY_CHANGED", report)
+end
+
+function B.BeginBulk()
+  bulkDepth = bulkDepth + 1
+  if ns.Beri and ns.Beri.BeginBulk then ns.Beri.BeginBulk() end
+end
+
+function B.EndBulk()
+  if bulkDepth == 0 then return end
+  bulkDepth = bulkDepth - 1
+  if ns.Beri and ns.Beri.EndBulk then ns.Beri.EndBulk() end
+  if bulkDepth == 0 and bulkChanged then
+    local targets = bulkTargets
+    bulkChanged, bulkTargets = false, nil
+    ns.Events.Emit("BOUNTY_CHANGED", nil, targets)
+  end
+end
+
+function B.WithBulk(fn)
+  B.BeginBulk()
+  local results = { pcall(fn) }
+  B.EndBulk()
+  if not results[1] then error(results[2], 0) end
+  table.remove(results, 1)
+  return (table.unpack or unpack)(results)
+end
+
 local activeList, activeByTarget, activeBuiltAt, activeNextExp, activeDirty, activeReportsRef = {}, {}, 0, 0, true, nil
 
 local function invalidateActive()
@@ -104,7 +145,7 @@ local function upgrade(existing, report)
   invalidateActive()
   if ns.Beri then ns.Beri.Credit(existing)
   else recalc(existing.targetKey) end
-  ns.Events.Emit("BOUNTY_CHANGED", existing)
+  emitChanged(existing)
   return existing, false
 end
 
@@ -118,7 +159,7 @@ local function save(report)
   ns.Targets.Touch(report.target, { class = report.class, level = report.level, guild = report.guild })
   if ns.Beri then ns.Beri.Credit(report)
   else recalc(report.targetKey) end
-  ns.Events.Emit("BOUNTY_CHANGED", report)
+  emitChanged(report)
   return report, true
 end
 
@@ -205,7 +246,7 @@ function B.Update(reportID, reward, note, duration)
   report.payoutObligation = obligation(report)
   invalidateActive()
   if ns.Beri then ns.Beri.Credit(report) else recalc(report.targetKey) end
-  ns.Events.Emit("BOUNTY_CHANGED", report)
+  emitChanged(report)
   if ns.Transport then ns.Transport.Send("BOUNTY", bountyFields(report), nil, nil, true) end
   return report
 end
@@ -352,7 +393,7 @@ function B.RemoveSettledKill(targetKey, quiet)
   if changed then
     invalidateActive()
     recalc(targetKey)
-    ns.Events.Emit("BOUNTY_CHANGED")
+    emitChanged()
   end
   return changed
 end
@@ -385,7 +426,7 @@ function B.Delete(reportID)
   invalidateActive()
   if key and type(db.kos) == "table" and not B.ForTarget(key) then db.kos[key] = nil end
   recalc(key)
-  ns.Events.Emit("BOUNTY_CHANGED", report)
+  emitChanged(report)
   return true
 end
 
@@ -396,7 +437,7 @@ function B.PurgeOrigin(origin)
   end
   if changed > 0 then invalidateActive() end
   for key in pairs(keys) do recalc(key) end
-  if changed > 0 then ns.Events.Emit("BOUNTY_CHANGED") end
+  if changed > 0 then emitChanged() end
   return changed
 end
 
@@ -426,7 +467,7 @@ function B.Settle(targetKey, hunter, quiet)
       end
     end
     db.reports[report.id] = nil
-    ns.Events.Emit("BOUNTY_CHANGED", report)
+    emitChanged(report)
   end
   if #claimable > 0 then
     for _, report in ipairs(claimable) do
@@ -443,7 +484,7 @@ function B.Settle(targetKey, hunter, quiet)
           db.closed[report.id] = math.max(tonumber(report.expires) or 0, now + 7 * DAY)
         end
         db.reports[report.id] = nil
-        ns.Events.Emit("BOUNTY_CHANGED", report)
+        emitChanged(report)
       end
     end
   end
@@ -476,7 +517,7 @@ function B.Sweep()
   if dirtyKeys then
     invalidateActive()
     for key in pairs(dirtyKeys) do recalc(key) end
-    ns.Events.Emit("BOUNTY_CHANGED")
+    emitChanged()
   end
   if type(db.closed) == "table" then
     for id, exp in pairs(db.closed) do
@@ -526,7 +567,7 @@ function B.SetState(reportID, state, actor)
     db.kos[report.targetKey] = nil
   end
   recalc(report.targetKey)
-  ns.Events.Emit("BOUNTY_CHANGED", report)
+  emitChanged(report)
   return true
 end
 
@@ -554,7 +595,7 @@ function B.NoteSource(origin, originRef, sourceState, verified)
   end
   invalidateActive()
   recalc(report.targetKey)
-  ns.Events.Emit("BOUNTY_CHANGED", report)
+  emitChanged(report)
   return true
 end
 

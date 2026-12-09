@@ -100,7 +100,9 @@ draw = function()
   if IsInInstance and IsInInstance() then return end
   local frame = overlay()
   if not frame then return end
-  if ns.MapBlizzard and ns.MapBlizzard.provider then ns.Pins.Clear(ns.MapBlizzard.provider) end
+  if ns.MapBlizzard and ns.MapBlizzard.provider then
+    if ns.Pins.Hide then ns.Pins.Hide(ns.MapBlizzard.provider) else ns.Pins.Clear(ns.MapBlizzard.provider) end
+  end
   local settings = ns.DB.Get() and ns.DB.Get().settings or {}
   if settings.heatMap == false then
     frame:Hide()
@@ -117,6 +119,12 @@ draw = function()
   M._lastW = frame.GetWidth and frame:GetWidth() or 0
   M._lastArt = art
   frame:Show()
+  local sig = table.concat({
+    tostring(M._lastHost), tostring(M._lastW), tostring(art),
+    tostring(settings.mapWindow), tostring(selected), tostring(ns.Heat and ns.Heat.epoch),
+  }, "|")
+  if M._drawSig == sig then return end
+  M._drawSig = sig
   local points = {}
   local cells = ns.Heat and ns.Heat.Stitched(settings.mapWindow) or {}
   local selected = ns.Pins and ns.Pins.selectedTargetKey

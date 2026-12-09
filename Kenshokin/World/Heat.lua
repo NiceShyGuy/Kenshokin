@@ -226,6 +226,7 @@ end
 local stitchedCache = {}
 function ns.Heat.Invalidate()
   stitchedCache = {}
+  ns.Heat.epoch = (ns.Heat.epoch or 0) + 1
 end
 if ns.Events and ns.Events.On then
   ns.Events.On("BOUNTY_SPOTTED", ns.Heat.Invalidate)

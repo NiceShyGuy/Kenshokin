@@ -8,6 +8,7 @@ local BOOLS = {
   bankaiLanes = true, shareSightings = true, privacyCoords = true, nearby = true, proofShots = true, disableWantedNearby = true, disableBankaiEnemyList = true,
   targetArrow = true,
   nameplateMaxDistance = true,
+  autoLeaveLayerSwap = true,
 }
 
 -- WoW Forever 1.60.1 exposes no catalogued CVar maximum; retain the known 60y cap.
@@ -53,6 +54,10 @@ function S.Set(key, value)
   if not db then return false end
   if BOOLS[key] then
     if type(value) ~= "boolean" then return false end
+  elseif key == "nearbyRemoveDelay" then
+    local n = tonumber(value)
+    if not n then return false end
+    value = math.max(0, math.min(60, math.floor(n * 10 + 0.5) / 10))
   elseif ENUMS[key] then
     if not ENUMS[key][value] then return false end
   else
@@ -174,6 +179,8 @@ function S.ApplyRecommendedAddonSettings()
     ws.showTools = false
     ws.proofShots = false
     ws.statsMap = false
+    ws.fightLayer = type(ws.fightLayer) == "table" and ws.fightLayer or {}
+    ws.fightLayer.on = false
     if wanted.NearbyWindow then
       if type(wanted.NearbyWindow.SetScale) == "function" then pcall(wanted.NearbyWindow.SetScale, wanted.NearbyWindow, 0.8) end
       if type(wanted.NearbyWindow.ForceLayout) == "function" then pcall(wanted.NearbyWindow.ForceLayout, wanted.NearbyWindow) end

@@ -294,9 +294,29 @@ local function completePendingSwap()
     ns.Transport.Send("SWAP_DONE", { p.host or "-", ns.Util.PlayerName(), ns.Util.Now() })
     if ns.Transport.Flush then ns.Transport.Flush() end
   end
-  if IsInGroup and IsInGroup() then leaveGroup() end
+  local autoLeave = (ns.SettingsUI and ns.SettingsUI.Get and ns.SettingsUI.Get("autoLeaveLayerSwap") == true)
+    or (ns.DB and ns.DB.Get and ns.DB.Get().settings and ns.DB.Get().settings.autoLeaveLayerSwap == true)
+  if autoLeave and IsInGroup and IsInGroup() then
+    local swapGroup = {
+      startedAt = GetTime and GetTime() or 0,
+      leaveAt = (GetTime and GetTime() or 0) + 6,
+    }
+    L.autoLeaveGroup = swapGroup
+    local function leaveAfterDelay()
+      if L.autoLeaveGroup ~= swapGroup then return end
+      if IsInGroup and IsInGroup() then
+        leaveGroup()
+      end
+      L.autoLeaveGroup = nil
+    end
+    if C_Timer and C_Timer.After then C_Timer.After(6, leaveAfterDelay) else leaveAfterDelay() end
+  end
   if ns.Util and ns.Util.Print then
-    ns.Util.Print("Layer swap complete (" .. tostring(p.targetLayer) .. ").")
+    if autoLeave then
+      ns.Util.Print("Layer swap complete (" .. tostring(p.targetLayer) .. "). Auto-leaving group in 6 seconds.")
+    else
+      ns.Util.Print("Layer swap complete (" .. tostring(p.targetLayer) .. "). Staying in group to keep layer; leave manually when ready.")
+    end
   end
 end
 

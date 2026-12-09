@@ -87,6 +87,7 @@ frame:SetScript("OnEvent", function(_, event, ...)
       ns.SettingsUI.ApplyNameplateDistance()
     end
     if event == "PLAYER_ENTERING_WORLD" then
+      if ns.Beri and ns.Beri.RecordSelf then ns.Beri.RecordSelf() end
       pollAdapters()
       if C_Timer and C_Timer.After then
         C_Timer.After(2, function() pollAdapters(true) end)
@@ -100,7 +101,7 @@ frame:SetScript("OnEvent", function(_, event, ...)
   elseif event == "MAIL_SEND_SUCCESS" and ns.Mail then
     ns.Mail.OnSendSuccess()
   elseif event == "MAIL_INBOX_UPDATE" and ns.Mail then
-    ns.Mail.ScanInbox()
+    (ns.Mail.QueueScan or ns.Mail.ScanInbox)()
   elseif event == "PARTY_KILL" then
     local a, b = ...
     if ns.Util.IsSecret(a) or ns.Util.IsSecret(b) then

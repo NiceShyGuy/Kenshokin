@@ -472,7 +472,15 @@ local function openMapTo(mapID, x, y)
     if type(ShowUIPanel) == "function" then pcall(ShowUIPanel, WorldMapFrame)
     elseif WorldMapFrame.Show then WorldMapFrame:Show() end
   end
-  if WorldMapFrame and WorldMapFrame.SetMapID then pcall(WorldMapFrame.SetMapID, WorldMapFrame, mapID) end
+  if WorldMapFrame and WorldMapFrame.SetMapID then
+    local same = false
+    local ok, current = pcall(WorldMapFrame.GetMapID, WorldMapFrame)
+    if ok and type(current) == "number" then
+      local okCompare, equal = pcall(function() return current == mapID end)
+      same = okCompare and equal == true
+    end
+    if not same then pcall(WorldMapFrame.SetMapID, WorldMapFrame, mapID) end
+  end
   if x and y then
     local api = _G.OpenMapAPI
     if type(api) == "table" and type(api.IsStitched) == "function" and api.IsStitched()
@@ -744,16 +752,43 @@ nearbyCB:SetScript("OnClick", function(self)
 end)
 attachTip(nearbyCB, "Nearby enemy frame", "Show the floating nearby enemy player tracker with class colors, levels, skull markers, and target warnings.")
 
-addToggle("Hide Wanted nearby window", "disableWantedNearby", 420, -110, "Keep the WantedDeadOrDead nearby window hidden so it does not overlap Kenshokin's Nearby frame.")
-addToggle("Show tracking arrow", "targetArrow", 640, -14, "Show a directional arrow pointing toward your current target or an enemy targeting you. This beta feature is off by default.")
+local nearbyDelayLabel = ns.Theme.Font(settingsCard:CreateFontString(nil, "OVERLAY", "GameFontHighlight"), 12)
+nearbyDelayLabel:SetPoint("TOPLEFT", 424, -116)
+nearbyDelayLabel:SetText("Nearby delay remove (s)")
+local nearbyDelayBox, nearbyDelayEdit = makeInput(settingsCard, 34, 24)
+nearbyDelayBox:SetPoint("LEFT", nearbyDelayLabel, "RIGHT", 6, 0)
+nearbyDelayEdit:SetMaxLetters(2)
+nearbyDelayEdit:SetScript("OnShow", function(self)
+  local v = ns.SettingsUI and ns.SettingsUI.Get("nearbyRemoveDelay")
+  self:SetText(tostring(tonumber(v) or 3))
+end)
+local function saveNearbyDelay(self)
+  local n = tonumber(self:GetText())
+  if not n then
+    local v = ns.SettingsUI and ns.SettingsUI.Get("nearbyRemoveDelay")
+    self:SetText(tostring(tonumber(v) or 3))
+    return
+  end
+  if ns.SettingsUI then ns.SettingsUI.Set("nearbyRemoveDelay", n) end
+  self:SetText(tostring(ns.SettingsUI and ns.SettingsUI.Get("nearbyRemoveDelay") or n))
+end
+nearbyDelayEdit:SetScript("OnEnterPressed", function(self)
+  saveNearbyDelay(self)
+  self:ClearFocus()
+end)
+nearbyDelayEdit:SetScript("OnEditFocusLost", saveNearbyDelay)
+attachTip(nearbyDelayBox, "Nearby removal delay", "Seconds to keep an enemy in the Nearby frame after their nameplate leaves range (0 to 60, default 3).")
+
+addToggle("Show tracking arrow", "targetArrow", 640, -14, "Show directional arrow pointing toward your current target or an enemy targeting you. This beta feature is off by default.")
 addToggle("Max nameplate distance (60y)", "nameplateMaxDistance", 640, -46, "Applies nameplateMaxDistance 60 on login and world entry; 60y is the known Forever maximum.")
-addToggle("All heatmap pins", "heatMapAllPins", 640, -78, "Show every historical sighting pin per bounty target instead of only their last-seen location.")
--- Bankai Hub enemy-list toggle is applied by the 3rd-party settings button.
+addToggle("All heatmap pins", "heatMapAllPins", 640, -78, "Show every historical sighting pin per bounty target instead only their last-seen location.")
+addToggle("Auto leave layer swap", "autoLeaveLayerSwap", 14, -142, "Automatically leave the swap group after switching layers. Off by default; leaving immediately can return you to your original layer.")
+addToggle("Hide Wanted nearby window", "disableWantedNearby", 420, -142, "Keep WantedDeadOrDead nearby window hidden so it does not overlap Kenshokin's Nearby frame.")-- Bankai Hub enemy-list toggle is applied by the 3rd-party settings button.
 
 local dumpBtn = makeBtn(settingsCard, "Dump", 110, 28, function()
   if ns.Commands and ns.Commands.DumpText then M.ShowCopy(ns.Commands.DumpText()) end
 end)
-dumpBtn:SetPoint("TOPLEFT", 16, -152)
+dumpBtn:SetPoint("TOPLEFT", 16, -174)
 attachTip(dumpBtn, "Dump", "Print current Kenshokin state, bounties, sightings, and peer sync diagnostics into the copy box below.")
 
 local checkBtn = makeBtn(settingsCard, "Client check", 120, 28, function()
@@ -1659,6 +1694,9 @@ if ns.Events and ns.Events.On then
   end)
   ns.Events.On("CLAIM_CHANGED", function()
     boardDirty = true
+    if frame:IsShown() and activeTab == 2 then M.RefreshLeaderboard() end
+  end)
+  ns.Events.On("SCORE_CHANGED", function()
     if frame:IsShown() and activeTab == 2 then M.RefreshLeaderboard() end
   end)
 end

@@ -129,6 +129,19 @@ local function mailRewardSatisfied(rep, subject, money, hasItem, exactSubject)
   return exactSubject
 end
 
+function P.HasInboxCandidates()
+  local list = ns.Bounties and ns.Bounties.Active and ns.Bounties.Active()
+  if not list then return true end
+  local me = ns.Util.PlayerName()
+  for _, rep in ipairs(list) do
+    if type(rep) == "table" and not ns.Util.SameCharacter(rep.poster, me)
+      and (ns.Util.SameCharacter(me, rep.hunter) or P.HasConfirmedKill(rep.targetKey, rep)) then
+      return true
+    end
+  end
+  return false
+end
+
 function P.NoteInbox(sender, subject, money, hasItem, daysLeft)
   sender = ns.Util.Unsecret(sender, "string")
   subject = ns.Util.Unsecret(subject, "string") or ""
@@ -154,7 +167,10 @@ function P.NoteInbox(sender, subject, money, hasItem, daysLeft)
   end
 
   if money <= 0 and hasItem <= 0 then return false end
-  for _, rep in pairs(reports) do
+  local candidates = ns.Bounties and ns.Bounties.Active and ns.Bounties.Active()
+  local iter, state = ipairs(candidates or {})
+  if not candidates then iter, state = pairs(reports) end
+  for _, rep in iter, state do
     if canAutoSettleMail(rep, sender, daysLeft, false) and mailRewardSatisfied(rep, subject, money, hasItem, false) then
       rep.inboxMatch = { sender = sender, money = money, at = ns.Util.Now() }
       ns.Events.Emit("PAYMENT_MATCH", rep)

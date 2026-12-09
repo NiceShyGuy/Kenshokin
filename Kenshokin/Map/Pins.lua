@@ -11,6 +11,11 @@ function P.Clear(provider)
   provider.markers = {}
 end
 
+-- Hide markers but keep their frames for reuse the next time the map is shown.
+function P.Hide(provider)
+  for _, marker in ipairs(provider.markers or {}) do marker:Hide() end
+end
+
 local function classColor(classFile)
   if classFile and _G.RAID_CLASS_COLORS and _G.RAID_CLASS_COLORS[classFile] then
     local c = _G.RAID_CLASS_COLORS[classFile]
@@ -311,6 +316,10 @@ function P.Rescale(parent, provider)
   P.Spread(parent, provider)
 end
 
+function P.CanvasScale(parent)
+  return canvasScale(parent)
+end
+
 local function isSelectedCell(cell)
   local sel = P.selectedTargetKey
   if not sel or type(cell) ~= "table" then return false end
@@ -373,7 +382,7 @@ function P.Place(parent, cell)
   return marker
 end
 
-function P.Sync(parent, provider, points)
+function P.Sync(parent, provider, points, openMapOffset)
   if not provider or (IsInInstance and IsInInstance()) then return end
   provider.markers = provider.markers or {}
   local width = parent and parent.GetWidth and parent:GetWidth() or 0
@@ -399,7 +408,7 @@ function P.Sync(parent, provider, points)
       marker._placed = true
       if marker:GetParent() ~= parent then marker:SetParent(parent) end
       local baseLvl = parent.GetFrameLevel and parent:GetFrameLevel() or 1
-      styleMarker(marker, cell, baseLvl, true)
+      styleMarker(marker, cell, baseLvl, openMapOffset ~= false)
     end
   end
   for index = used + 1, #provider.markers do

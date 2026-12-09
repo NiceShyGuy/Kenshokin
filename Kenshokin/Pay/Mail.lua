@@ -188,8 +188,20 @@ function M.OnSendSuccess()
   end
 end
 
+local scanQueued = false
+function M.QueueScan()
+  if scanQueued then return end
+  if not (C_Timer and type(C_Timer.After) == "function") then return M.ScanInbox() end
+  scanQueued = true
+  C_Timer.After(0.15, function()
+    scanQueued = false
+    M.ScanInbox()
+  end)
+end
+
 function M.ScanInbox()
   if not GetInboxNumItems or not GetInboxHeaderInfo then return 0 end
+  if ns.Payments and ns.Payments.HasInboxCandidates and not ns.Payments.HasInboxCandidates() then return 0 end
   local count = ns.Util.Unsecret(GetInboxNumItems(), "number") or 0
   local matched = 0
   for index = 1, count do

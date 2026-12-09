@@ -258,6 +258,13 @@ function A.SyncNearbyWindow()
 end
 
 function A.Init()
+  if ns.Bounties and ns.Bounties.WithBulk then
+    return ns.Bounties.WithBulk(A.InitNow)
+  end
+  return A.InitNow()
+end
+
+function A.InitNow()
   local wanted = _G.Wanted
   if type(wanted) ~= "table" or not wanted.Sync or type(wanted.Sync.RegisterPlugin) ~= "function" then return false end
   if not A.registered then
@@ -371,7 +378,18 @@ function A.Init()
   end
   if not A.listeningBounty and ns.Events and ns.Events.On then
     A.listeningBounty = true
-    ns.Events.On("BOUNTY_CHANGED", function(report)
+    ns.Events.On("BOUNTY_CHANGED", function(report, batch)
+      if type(batch) == "table" then
+        for name in pairs(batch) do
+          pcall(A.ImportPlayer, name)
+          pcall(A.TrackTarget, name)
+          local target = ns.Targets and ns.Targets.Get and ns.Util.NameKey and ns.Targets.Get(ns.Util.NameKey(name))
+          if target and target.guid and type(target.lastSighting) == "table" then
+            pcall(A.SendSighting, target, target.lastSighting)
+          end
+        end
+        return
+      end
       local targetName = type(report) == "table" and (report.target or report.targetName)
       if A._importing or not targetName then return end
       A._importing = true

@@ -278,6 +278,13 @@ local function importHotspots(hotspots)
 end
 
 function A.Init()
+  if ns.Bounties and ns.Bounties.WithBulk then
+    return ns.Bounties.WithBulk(A.InitNow)
+  end
+  return A.InitNow()
+end
+
+function A.InitNow()
   local db = _G.HeadHunter_DB
   if type(db) ~= "table" then return false end
   local now = ns.Util.Now()

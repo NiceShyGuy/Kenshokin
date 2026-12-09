@@ -1,5 +1,13 @@
 # Change Log
 
+## 0.2.6
+
+- Layer swaps now match LayerSwap's 6-second auto-leave delay. **Auto leave layer swap** defaults off; when enabled, Kenshokin waits 6 seconds after swap completion before leaving the group, avoiding immediate returns to the original layer. Checkbox sits under **Proof screenshot on bounty kill**.
+- Fixed layer-swap requests triggering `[ADDON_ACTION_BLOCKED]` through deprecated `SendChatMessage`: transport skips channel sends during combat; addon-message delivery remains available.
+- Moved **Hide Wanted nearby window** beneath **Nearby delay remove (s)**.
+- Added configurable **Nearby** removal delay (default `3` seconds, `0–60s`) under **Settings -> Nearby delay remove (s)**; enemies linger after nameplates leave range. Settings checkboxes reorganized into 3 balanced 4-row columns.
+- Reduced map, import, and mailbox lag: heatmap pins reuse marker frames, duplicate map refreshes are skipped, drawing is deferred one frame, bulk companion imports share one Beri/change pass, inbox scans debounce and skip when no claimable bounty exists.
+- Fixed Leaderboard class/level sync and kill-poster attribution: class/level persist for same-account alts, `SCORE`/`KILL` packets relay via `SCORE_QUERY`, poster names resolve from local events/reports, and rows refresh on new data.
 ## 0.2.5
 
 - Fixed bounty kill & mailbox reward handling: posters killing their own bounty targets still collect the target's total Beri and close out their own bounty without generating/queuing self-mail (while keeping other posters' gold/item bounties on multi-poster targets claimable as `[KILLED]`); non-poster kills auto-claim Beri, mark `[KILLED]` while keeping secondary gold/item bounties listed, switch to Send Mail with `0` copper prefilled on mailbox open, and auto-close bounties when matching reward mail arrives in the inbox or **Reward Claimed** is clicked.

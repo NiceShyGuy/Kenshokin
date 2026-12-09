@@ -1257,6 +1257,7 @@ local function scanUnit(unit, source)
   entry.x, entry.y = px or entry.x, py or entry.y
   entry.level = level > 0 and level or nil
   entry.lastSeen, entry.targetingMe, entry.unit = now, targetingMe, unit
+  entry.dropAt = nil
   entry.distSq = unitDistanceSq(unit)
   entry.sources = entry.sources or {}
   entry.sources[source] = true
@@ -1303,6 +1304,17 @@ local function scanUnit(unit, source)
   return key
 end
 
+local function removeDelaySeconds()
+  local v = ns.SettingsUI and ns.SettingsUI.Get and ns.SettingsUI.Get("nearbyRemoveDelay")
+  if v == nil then
+    local db = ns.DB and ns.DB.Get and ns.DB.Get()
+    v = db and db.settings and db.settings.nearbyRemoveDelay
+  end
+  local n = tonumber(v)
+  if not n then return 3 end
+  return math.max(0, math.min(60, n))
+end
+
 local plateSeen = {}
 local function scanPlates()
   if ns.Util.InPvPInstance() or not (C_NamePlate and C_NamePlate.GetNamePlates) then return end
@@ -1317,22 +1329,50 @@ local function scanPlates()
     end
   end
   local now = ns.Util.Now()
+  local clockNow = GetTime and GetTime() or now
+  local delay = removeDelaySeconds()
+  local changed = false
   for key, entry in pairs(live) do
-    if entry.plateUnit then
-      -- A removed plate, or the same plate token reused by a different player, drops the stale row.
-      if plateSeen[entry.plateUnit] ~= key then dropLive(key) elseif now - (entry.lastSeen or 0) > LIVE_TTL then dropLive(key) end
-    elseif now - (entry.lastSeen or 0) > LIVE_TTL then
+    if entry.dropAt and clockNow >= entry.dropAt then
       dropLive(key)
+      changed = true
+    elseif entry.plateUnit then
+      -- A removed plate, or the same plate token reused by a different player, schedules removal.
+      if plateSeen[entry.plateUnit] ~= key then
+        if delay <= 0 then
+          dropLive(key)
+          changed = true
+        else
+          entry.plateUnit = nil
+          entry.unit = nil
+          entry.dropAt = entry.dropAt or (clockNow + delay)
+        end
+      elseif now - (entry.lastSeen or 0) > LIVE_TTL then
+        dropLive(key)
+        changed = true
+      end
+    elseif not entry.dropAt and now - (entry.lastSeen or 0) > LIVE_TTL then
+      dropLive(key)
+      changed = true
     end
   end
+  if changed then queueRefresh() end
 end
 
 local function onPlateRemoved(unit)
+  local delay = removeDelaySeconds()
+  local clockNow = GetTime and GetTime() or ns.Util.Now()
   local changed = false
   for key, entry in pairs(live) do
     if entry.plateUnit == unit then
-      dropLive(key)
-      changed = true
+      if delay <= 0 then
+        dropLive(key)
+        changed = true
+      else
+        entry.plateUnit = nil
+        entry.unit = nil
+        entry.dropAt = entry.dropAt or (clockNow + delay)
+      end
     end
   end
   if changed then queueRefresh() end
@@ -1638,8 +1678,14 @@ function N.Init()
   listChild = CreateFrame("Frame", nil, listScroll)
   listChild:SetSize(180, 1)
   listScroll:SetScrollChild(listChild)
-  listScroll:SetScript("OnSizeChanged", function(self, w)
-    if w and w > 0 then listChild:SetWidth(w) end
+  listScroll:SetScript("OnSizeChanged", function(_, w)
+    if not w or w <= 0 then return end
+    if InCombatLockdown and InCombatLockdown() then
+      frame.pendingListWidth = w
+    else
+      frame.pendingListWidth = nil
+      listChild:SetWidth(w)
+    end
   end)
   listScroll:SetScript("OnMouseWheel", function(self, delta)
     local cur = self:GetVerticalScroll() or 0
@@ -1783,6 +1829,11 @@ function N.Init()
       end
     elseif event == "PLAYER_REGEN_ENABLED" then
       lastCombatAt = ns.Util.Now()
+      if frame.pendingListWidth then
+        local w = frame.pendingListWidth
+        frame.pendingListWidth = nil
+        if listChild then listChild:SetWidth(w) end
+      end
       if frame.pendingSavePos then
         frame.pendingSavePos = nil
         frame.pendingSaveHeight = nil

@@ -39,8 +39,8 @@ local function defaults(settings)
     unverified = "grey", popup = true, spyBridge = true, sync = true, sort = "beri",
     guildSync = false, guildDiscovery = false, groupSync = true, sound = true, soundID = 8959, flash = true,
     heatMap = true, heatMapAllPins = false, mapWindow = "30d", bankaiChannel = true, bankaiLanes = true,
-    shareSightings = true, privacyCoords = false, sawIntro = false, nearby = true, proofShots = true, disableWantedNearby = true, disableBankaiEnemyList = true,
-    targetArrow = false, nameplateMaxDistance = true, nearbyList = 1, statsList = 1,
+    shareSightings = true, privacyCoords = false, sawIntro = false, nearby = true, nearbyRemoveDelay = 3, proofShots = true, disableWantedNearby = true, disableBankaiEnemyList = true,
+    targetArrow = false, nameplateMaxDistance = true, autoLeaveLayerSwap = false, nearbyList = 1, statsList = 1,
   }
   for key, value in pairs(values) do
     if settings[key] == nil then settings[key] = value end

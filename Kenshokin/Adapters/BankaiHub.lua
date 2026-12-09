@@ -53,7 +53,7 @@ local function moneyCopper(value)
   return tonumber(value)
 end
 
-function A.ImportSavedVariables()
+local function importSavedVariablesNow()
   if ns.Adapter.State("BankaiHub", "BankaiHub") ~= "loaded" then return 0 end
   local db = _G.BankaiHubDB
   if type(db) ~= "table" then return 0 end
@@ -115,6 +115,13 @@ function A.ImportSavedVariables()
     end
   end
   return count
+end
+
+function A.ImportSavedVariables()
+  if ns.Bounties and ns.Bounties.WithBulk then
+    return ns.Bounties.WithBulk(importSavedVariablesNow) or 0
+  end
+  return importSavedVariablesNow()
 end
 
 function A.Apply(fields, sender, verified)

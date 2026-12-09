@@ -304,6 +304,9 @@ function T.SendPacked(kind, records, target, priority)
           local groupType = (IsInRaid and IsInRaid()) and "RAID" or "PARTY"
           enqueueDirect(groupType, wire, nil, priority == true)
         end
+        for _, peerName in ipairs(peerTargets(20)) do
+          enqueueDirect("WHISPER", wire, peerName, priority == true)
+        end
         queued = queued + 1
       end
     end
@@ -353,12 +356,14 @@ function T.Flush()
   T.FlushDirect()
   local say = SendChatMessage or (C_ChatInfo and C_ChatInfo.SendChatMessage)
   if type(say) ~= "function" then return 0 end
+  -- Deprecated chat sends can trigger ADDON_ACTION_BLOCKED from secure UI callbacks.
+  -- SWAP and other state changes already use addon-message WHISPERS/GUILD/GROUP.
   local id = channelID()
   if not id then
     T.Join()
     id = channelID()
   end
-  if not id then return 0 end
+  if not id or (InCombatLockdown and InCombatLockdown()) then return 0 end
   local sent = 0
   while sent < SAY_MAX and T.queue[1] do
     local ok = pcall(say, T.MARK .. T.queue[1], "CHANNEL", nil, id)
@@ -519,10 +524,13 @@ function T.OnMessage(prefix, message, distribution, sender)
   local kind, _, faction, records = ns.Protocol.Decode(message)
   if not kind or not records then return end
   local accepted, senderKey = false, nil
-  for _, fields in ipairs(records) do
-    local ok, key = handle(kind, fields, sender, distribution, faction, false)
-    if ok then accepted, senderKey = true, key end
+  local function process()
+    for _, fields in ipairs(records) do
+      local ok, key = handle(kind, fields, sender, distribution, faction, false)
+      if ok then accepted, senderKey = true, key end
+    end
   end
+  if ns.Bounties and ns.Bounties.WithBulk then ns.Bounties.WithBulk(process) else process() end
 end
 
 if ns.Diagnostics then ns.Diagnostics.Wrap(T, "OnMessage", "net.OnMessage") end
@@ -546,9 +554,12 @@ ns.Events.On("CHAT_MSG_ADDON", function(prefix, message, distribution, sender)
   if distribution ~= "CHANNEL" and distribution ~= "GUILD" and distribution ~= "PARTY" and distribution ~= "RAID" and distribution ~= "WHISPER" then return end
   local kind, _, faction, records = ns.Protocol.Decode(message)
   if not kind or not records then return end
-  for _, fields in ipairs(records) do
-    handle(kind, fields, sender or ns.Util.PlayerName(), distribution, faction, false)
+  local function process()
+    for _, fields in ipairs(records) do
+      handle(kind, fields, sender or ns.Util.PlayerName(), distribution, faction, false)
+    end
   end
+  if ns.Bounties and ns.Bounties.WithBulk then ns.Bounties.WithBulk(process) else process() end
 end)
 ns.Events.On("CHAT_MSG_SYSTEM", function(message)
   if ns.Util.IsSecret(message) then return end

@@ -34,6 +34,11 @@ end
 
 -- The bounty score is 100 Beri for each poster who still has a live unclaimed bounty.
 -- Another bounty from that same poster adds nothing.
+-- Bulk imports (companion addon saved variables) can add hundreds of bounties in one
+-- frame. Recomputing a target's Beri per import rescans every report, so the same
+-- target set is marked dirty and rebuilt in a single pass from B.EndBulk().
+local bulkDepth, bulkKeys = 0, nil
+
 local function syncTarget(key)
   if not key then return 0 end
   local db, now = ns.DB.Get(), ns.Util.Now()
@@ -54,6 +59,59 @@ local function syncTarget(key)
   return amount
 end
 
+-- One pass over db.reports for every key touched during a bulk import.
+function B.SyncKeys(keys)
+  if not keys or not next(keys) then return end
+  local db = ns.DB.Get()
+  local posters, posts = {}, {}
+  for _, report in pairs(db.reports) do
+    local key = report.targetKey
+    if key and keys[key] and B.Counts(report) then
+      local poster = B.PosterKey(report)
+      if poster then
+        local set = posters[key]
+        if not set then
+          set = {}
+          posters[key] = set
+        end
+        set[poster] = true
+      end
+      posts[key] = (posts[key] or 0) + 1
+    end
+  end
+  for key in pairs(keys) do
+    local target = db.targets[key]
+    if target then
+      local set, count = posters[key], 0
+      if set then for _ in pairs(set) do count = count + 1 end end
+      target.reportCount, target.bountyCount, target.beri = count, posts[key] or 0, count * 100
+    end
+  end
+end
+
+local function syncOrDefer(key)
+  if not key then return end
+  if bulkDepth > 0 then
+    bulkKeys = bulkKeys or {}
+    bulkKeys[key] = true
+  else
+    syncTarget(key)
+  end
+end
+
+function B.BeginBulk()
+  bulkDepth = bulkDepth + 1
+end
+
+function B.EndBulk()
+  if bulkDepth == 0 then return end
+  bulkDepth = bulkDepth - 1
+  if bulkDepth > 0 or not bulkKeys then return end
+  local keys = bulkKeys
+  bulkKeys = nil
+  B.SyncKeys(keys)
+end
+
 function B.ForReport(report)
   if not B.Counts(report) then return 0 end
   local poster, id = B.PosterKey(report), eventID(report)
@@ -71,6 +129,21 @@ function B.ForReport(report)
   return 100
 end
 
+-- repeatPoster lookups used to rescan every Beri event per imported report. Keep a
+-- reporter/target index alongside db.beri.events; it is rebuilt if that table is replaced.
+local pairIndex, pairIndexFor = nil, nil
+
+local function pairIndexForEvents(events)
+  if pairIndexFor == events then return pairIndex end
+  pairIndex, pairIndexFor = {}, events
+  for _, event in pairs(events) do
+    if type(event) == "table" and event.reporterKey and event.targetKey then
+      pairIndex[event.reporterKey .. "\0" .. event.targetKey] = true
+    end
+  end
+  return pairIndex
+end
+
 function B.Credit(report)
   local db = ns.DB.Get()
   local id = report.beriEventID or report.id
@@ -78,30 +151,28 @@ function B.Credit(report)
   local reporterKey = report.reporterKey or report.posterKey
   local existing = db.beri.events[id]
   if existing then
+    if existing.targetKey ~= report.targetKey then pairIndexFor = nil end
     existing.verified = existing.verified or report.verified == true
     existing.bountyID, existing.targetKey, existing.origin = report.id, report.targetKey, report.origin or existing.origin
-    syncTarget(report.targetKey)
+    syncOrDefer(report.targetKey)
     return false
   end
   local repeatPoster = false
   if reporterKey then
-    for _, event in pairs(db.beri.events) do
-      if event.reporterKey == reporterKey and event.targetKey == report.targetKey then
-        repeatPoster = true
-        break
-      end
-    end
+    local index = pairIndexForEvents(db.beri.events)
+    repeatPoster = index[reporterKey .. "\0" .. report.targetKey] == true
+    index[reporterKey .. "\0" .. report.targetKey] = true
   end
   db.beri.events[id] = {
     t = report.created, origin = report.origin, reporterKey = reporterKey, targetKey = report.targetKey,
     bountyID = report.id, amount = repeatPoster and 0 or 100, verified = report.verified == true, claimed = false,
   }
   -- Only bounty hunters earn Beri when a kill is confirmed in the combat log (never posters on post).
-  syncTarget(report.targetKey)
+  syncOrDefer(report.targetKey)
   return true
 end
 
-function B.Recalculate(key) return syncTarget(key) end
+function B.Recalculate(key) return syncOrDefer(key) end
 
 function B.ForTarget(key)
 	if not key then return 0 end
@@ -142,6 +213,8 @@ end
 local function hasAnyItems(items)
   return type(items) == "table" and next(items) ~= nil
 end
+
+local entryPosters
 
 local function formatItemsStr(items)
   if type(items) ~= "table" then return "-" end
@@ -191,18 +264,36 @@ local function hunterInfo(key)
       local ok, lvl = pcall(_G.UnitLevel, "player")
       if ok and not ns.Util.IsSecret(lvl) then level = tonumber(lvl) end
     end
-    if classFile or level then return classFile, level end
+    if classFile or level then
+      if db and db.beri then
+        db.beri.profiles = db.beri.profiles or {}
+        local p = db.beri.profiles[key] or {}
+        p.class = classFile or p.class
+        p.level = level or p.level
+        db.beri.profiles[key] = p
+      end
+      return classFile, level
+    end
+  end
+  local saved = key and db and db.beri and db.beri.profiles and db.beri.profiles[key]
+  local classFile, level
+  if type(saved) == "table" then
+    classFile, level = saved.class, tonumber(saved.level)
   end
   local remote = key and db and db.beri and db.beri.remote and db.beri.remote[key]
-  local classFile, level
   if type(remote) == "table" then
-    classFile, level = remote.class, tonumber(remote.level)
+    classFile = classFile or remote.class
+    level = level or tonumber(remote.level)
   end
   if not classFile or not level then
     local pClass, pLevel = profileInfo(key)
     classFile, level = classFile or pClass, level or pLevel
   end
   return classFile, level
+end
+
+function B.RecordSelf()
+  return hunterInfo(ns.Util.PlayerKey())
 end
 
 function B.CollectTarget(targetKey, hunterName)
@@ -463,8 +554,10 @@ function B.ImportKill(fields, sender)
   end
   if gold < 0 or gold ~= math.floor(gold) or gold > 2147483647 then return false end
   if amount == 0 and gold == 0 and not hasAnyItems(items) then return false end
-  if not at or at <= 0 or at > now + 300 or not ns.Util.SameCharacter(name, sender) then return false end
-  local hunterKey = ns.Util.NameKey(sender)
+  if not at or at <= 0 or at > now + 300 then
+    return false
+  end
+  local hunterKey = ns.Util.NameKey(name)
   local targetKey = ns.Util.NameKey(target)
   if not hunterKey or not targetKey then return false end
   local db = ns.DB.Get()
@@ -479,6 +572,14 @@ function B.ImportKill(fields, sender)
     targetClass = targetClass, targetLevel = targetLevel,
     hunterClass = hunterClass, hunterLevel = hunterLevel,
   }
+  if hunterClass or hunterLevel then
+    db.beri.profiles = db.beri.profiles or {}
+    local p = db.beri.profiles[hunterKey] or {}
+    p.class = hunterClass or p.class
+    p.level = hunterLevel or p.level
+    db.beri.profiles[hunterKey] = p
+  end
+  if ns.Events and ns.Events.Emit then ns.Events.Emit("SCORE_CHANGED") end
   return true
 end
 
@@ -496,21 +597,36 @@ function B.ImportScore(fields, sender)
   local classFile = (#fields == 8) and importClass(fields[7]) or nil
   local level = (#fields == 8) and importLevel(fields[8]) or nil
   local function validAmt(v) return v and v >= 0 and v == math.floor(v) and v <= 2147483647 end
-  if not name or not validAmt(day) or not validAmt(week) or not validAmt(month) or not validAmt(all) or not at or at > now + 300 or not ns.Util.SameCharacter(name, sender) then return false end
-  local key = ns.Util.NameKey(sender)
+  if not name or not validAmt(day) or not validAmt(week) or not validAmt(month) or not validAmt(all) or not at or at > now + 300 then return false end
+  local key = ns.Util.NameKey(name)
   if not key then return false end
   local db = ns.DB.Get(); db.beri.remote = db.beri.remote or {}
   local previous = db.beri.remote[key]
-  db.beri.remote[key] = {
-    name = name, day = day, week = week, month = month, all = all, amount = all, t = at, sender = key,
-    class = classFile or (type(previous) == "table" and previous.class or nil),
-    level = level or (type(previous) == "table" and previous.level or nil),
-  }
+  local direct = ns.Util.SameCharacter(name, sender)
+  if not direct and type(previous) == "table" and (previous.t or 0) > at and (previous.all or 0) >= all then
+    previous.class = previous.class or classFile
+    previous.level = previous.level or level
+  else
+    db.beri.remote[key] = {
+      name = name, day = day, week = week, month = month, all = all, amount = all, t = at, sender = key,
+      class = classFile or (type(previous) == "table" and previous.class or nil),
+      level = level or (type(previous) == "table" and previous.level or nil),
+    }
+  end
+  if classFile or level then
+    db.beri.profiles = db.beri.profiles or {}
+    local p = db.beri.profiles[key] or {}
+    p.class = classFile or p.class
+    p.level = level or p.level
+    db.beri.profiles[key] = p
+  end
+  if ns.Events and ns.Events.Emit then ns.Events.Emit("SCORE_CHANGED") end
   return true
 end
 
 function B.PublishLeaderboard(target)
   if not ns.Transport then return false end
+  B.RecordSelf()
   local now = ns.Util.Now()
   local periods = { day = {}, week = {}, month = {}, all = {} }
   local names = {}
@@ -525,7 +641,7 @@ function B.PublishLeaderboard(target)
       if age >= 0 and age <= 2592000 then periods.month[entry.hunterKey] = (periods.month[entry.hunterKey] or 0) + amt end
     end
   end
-  local n = 0
+  local n, sentScores = 0, {}
   for key, allAmt in pairs(periods.all) do
     local classFile, level = hunterInfo(key)
     local payload = {
@@ -538,25 +654,52 @@ function B.PublishLeaderboard(target)
       classFile or "-",
       math.max(0, math.floor(tonumber(level) or 0)),
     }
+    sentScores[key] = true
     if ns.Transport.Send("SCORE", payload, target, true) then n = n + 1 end
+  end
+  local db = ns.DB.Get()
+  if target and type(db.beri.remote) == "table" then
+    for key, remote in pairs(db.beri.remote) do
+      if type(remote) == "table" and not sentScores[key] and not ns.Util.SameCharacter(remote.name or key, target) then
+        local classFile, level = hunterInfo(key)
+        local payload = {
+          remote.name or key,
+          math.floor(tonumber(remote.day or remote.amount) or 0),
+          math.floor(tonumber(remote.week or remote.amount) or 0),
+          math.floor(tonumber(remote.month or remote.amount) or 0),
+          math.floor(tonumber(remote.all or remote.amount) or 0),
+          math.floor(tonumber(remote.t) or now),
+          classFile or "-",
+          math.max(0, math.floor(tonumber(level) or 0)),
+        }
+        if ns.Transport.Send("SCORE", payload, target, true) then n = n + 1 end
+      end
+    end
   end
   local me = ns.Util.PlayerName()
   local killEntries = {}
-  for _, entry in pairs(ns.DB.Get().beri.ledger) do
+  for _, entry in pairs(db.beri.ledger) do
     if type(entry) == "table" and entry.kind == "claim" and entry.hunterKey and type(entry.t) == "number"
       and ((tonumber(entry.amount) or 0) > 0 or (tonumber(entry.gold) or 0) > 0 or hasAnyItems(entry.items))
-      and ns.Util.SameCharacter(entry.name or entry.hunterKey, me) then
+      and (target or ns.Util.SameCharacter(entry.name or entry.hunterKey, me)) then
       killEntries[#killEntries + 1] = entry
+    end
+  end
+  if target and type(db.beri.remoteKills) == "table" then
+    for _, rk in pairs(db.beri.remoteKills) do
+      if type(rk) == "table" and rk.hunterKey and type(rk.t) == "number"
+        and not ns.Util.SameCharacter(rk.name or rk.hunterKey, target) then
+        killEntries[#killEntries + 1] = rk
+      end
     end
   end
   table.sort(killEntries, function(a, b) return (a.t or 0) > (b.t or 0) end)
   local maxKills = target and 25 or 5
   local killRecords = {}
-  local db = ns.DB.Get()
   for i = 1, math.min(#killEntries, maxKills) do
     local entry = killEntries[i]
     local targetName = entry.target or (db.targets and db.targets[entry.targetKey] and db.targets[entry.targetKey].name) or entry.targetKey or "?"
-    local posters = splitPosters(entry.posters or entry.poster)
+    local posters = entryPosters(db, entry, entry.hunterKey)
     local postersStr = (#posters > 0) and table.concat(posters, "/") or "Unknown"
     local targetClass, targetLevel = entry.targetClass, tonumber(entry.targetLevel)
     if not targetClass or not targetLevel then
@@ -564,6 +707,8 @@ function B.PublishLeaderboard(target)
       targetClass, targetLevel = targetClass or pClass, targetLevel or pLevel
     end
     local hunterClass, hunterLevel = hunterInfo(entry.hunterKey)
+    hunterClass = hunterClass or entry.hunterClass
+    hunterLevel = hunterLevel or tonumber(entry.hunterLevel)
     killRecords[#killRecords + 1] = {
       entry.name or me,
       targetName,
@@ -589,14 +734,41 @@ function B.PublishLeaderboard(target)
   return n
 end
 
-local function entryPosters(db, entry, hunterKey)
-  local list = splitPosters(entry.posters or entry.poster)
+entryPosters = function(db, entry, hunterKey)
+  local raw = splitPosters(entry.posters or entry.poster)
+  local list, seen = {}, {}
+  for _, p in ipairs(raw) do
+    if p ~= "" and p ~= "Unknown" then
+      local k = ns.Util.NameKey(p) or p
+      if not seen[k] then
+        seen[k] = true
+        list[#list + 1] = p
+      end
+    end
+  end
   if #list > 0 then return list end
-  local seen = {}
   for _, ev in pairs((db.beri and db.beri.events) or {}) do
-    if type(ev) == "table" and ev.targetKey == entry.targetKey and ev.claimedBy == hunterKey and ev.reporterKey and not seen[ev.reporterKey] then
-      seen[ev.reporterKey] = true
-      list[#list + 1] = ev.reporterKey
+    if type(ev) == "table" and ev.targetKey == entry.targetKey and ev.reporterKey and ev.reporterKey ~= "unknown" then
+      local matchHunter = ev.claimedBy == hunterKey
+      local matchTime = type(ev.claimedAt) == "number" and type(entry.t) == "number" and math.abs(ev.claimedAt - entry.t) <= 300
+      if (matchHunter or matchTime) and not seen[ev.reporterKey] then
+        seen[ev.reporterKey] = true
+        list[#list + 1] = ev.reporterKey
+      end
+    end
+  end
+  if #list > 0 then return list end
+  for _, rep in pairs(db.reports or {}) do
+    if type(rep) == "table" and rep.targetKey == entry.targetKey and type(rep.poster) == "string" and rep.poster ~= "" and rep.poster ~= "Unknown" then
+      local matchHunter = rep.hunterKey == hunterKey or ns.Util.SameCharacter(rep.hunter, hunterKey)
+      local matchTime = type(rep.claimedAt) == "number" and type(entry.t) == "number" and math.abs(rep.claimedAt - entry.t) <= 300
+      if matchHunter or matchTime then
+        local k = ns.Util.NameKey(rep.poster) or rep.poster
+        if not seen[k] then
+          seen[k] = true
+          list[#list + 1] = rep.poster
+        end
+      end
     end
   end
   if #list == 0 then list[1] = "Unknown" end
@@ -642,6 +814,7 @@ function B.Leaderboard(period, guildOnly, query)
   period = (period == "day" or period == "week" or period == "month" or period == "all") and period or "all"
   local seconds = period == "all" and math.huge or ({ day = 86400, week = 604800, month = 2592000 })[period] or math.huge
   local totals, names, times, deaths, rawKillsByHunter, now = {}, {}, {}, {}, {}, ns.Util.Now()
+  local hunterClasses, hunterLevels = {}, {}
   local myGuild = guildOnly and GetGuildInfo and GetGuildInfo("player") or nil
   local db = ns.DB.Get()
   for _, entry in pairs(db.beri.ledger) do
@@ -653,6 +826,8 @@ function B.Leaderboard(period, guildOnly, query)
         names[entry.hunterKey] = entry.name or entry.hunterKey
         times[entry.hunterKey] = math.min(times[entry.hunterKey] or entry.t, entry.t)
         deaths[entry.hunterKey] = math.max(deaths[entry.hunterKey] or 0, tonumber(entry.deaths) or 0)
+        if entry.hunterClass and not hunterClasses[entry.hunterKey] then hunterClasses[entry.hunterKey] = entry.hunterClass end
+        if entry.hunterLevel and not hunterLevels[entry.hunterKey] then hunterLevels[entry.hunterKey] = tonumber(entry.hunterLevel) end
         local list = rawKillsByHunter[entry.hunterKey]
         if not list then list = {}; rawKillsByHunter[entry.hunterKey] = list end
         local targetName = entry.target or (db.targets and db.targets[entry.targetKey] and db.targets[entry.targetKey].name) or entry.targetKey or "Unknown"
@@ -690,13 +865,15 @@ function B.Leaderboard(period, guildOnly, query)
   if not guildOnly and type(db.beri.remoteKills) == "table" then
     for _, rk in pairs(db.beri.remoteKills) do
       if type(rk) == "table" and rk.hunterKey and type(rk.t) == "number" and now >= rk.t and now - rk.t <= seconds then
+        if rk.hunterClass and not hunterClasses[rk.hunterKey] then hunterClasses[rk.hunterKey] = rk.hunterClass end
+        if rk.hunterLevel and not hunterLevels[rk.hunterKey] then hunterLevels[rk.hunterKey] = tonumber(rk.hunterLevel) end
         local list = rawKillsByHunter[rk.hunterKey]
         if not list then list = {}; rawKillsByHunter[rk.hunterKey] = list end
         local dup = false
         for _, existing in ipairs(list) do
           if existing.targetKey == rk.targetKey and math.abs((existing.t or 0) - rk.t) <= 60 then
             dup = true
-            appendPosters(existing.posters, splitPosters(rk.posters))
+            appendPosters(existing.posters, entryPosters(db, rk, rk.hunterKey))
             if (tonumber(rk.gold) or 0) > (existing.gold or 0) then existing.gold = tonumber(rk.gold) or 0 end
             existing.class = existing.class or rk.targetClass
             existing.level = existing.level or tonumber(rk.targetLevel)
@@ -714,7 +891,7 @@ function B.Leaderboard(period, guildOnly, query)
           list[#list + 1] = {
             target = rk.target or rk.targetKey or "Unknown",
             targetKey = rk.targetKey,
-            posters = splitPosters(rk.posters),
+            posters = entryPosters(db, rk, rk.hunterKey),
             amount = tonumber(rk.amount) or 0,
             gold = tonumber(rk.gold) or 0,
             items = mergeItems({}, rk.items),
@@ -800,6 +977,8 @@ function B.Leaderboard(period, guildOnly, query)
         return tostring(a.target or "") < tostring(b.target or "")
       end)
       local hClass, hLevel = hunterInfo(key)
+      hClass = hClass or hunterClasses[key]
+      hLevel = hLevel or hunterLevels[key]
       rows[#rows + 1] = {
         key = key, name = names[key] or key, amount = amount, gold = totalGold, items = totalItems,
         totalKills = totalKills, firstAt = times[key] or now, deaths = deaths[key] or 0, kills = kills,
