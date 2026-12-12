@@ -517,18 +517,25 @@ local function handle(kind, fields, sender, distribution, faction, nested)
   return true, key
 end
 
+function T.Dispatch(kind, records, sender, distribution, faction)
+  local accepted, senderKey = false, nil
+  for _, fields in ipairs(records) do
+    local ok, key = handle(kind, fields, sender, distribution, faction, false)
+    if ok then accepted, senderKey = true, key end
+  end
+  return accepted, senderKey
+end
+
+if ns.Diagnostics then ns.Diagnostics.Wrap(T, "Dispatch", "net.Dispatch") end
+
 function T.OnMessage(prefix, message, distribution, sender)
   if prefix ~= ns.Protocol.PREFIX or distribution ~= "CHANNEL" then return end
   if type(sender) ~= "string" or ns.Util.SameCharacter(sender, ns.Util.PlayerName()) or ns.Util.IsSecret(sender) then return end
   if type(message) ~= "string" or #message > 255 then return end
   local kind, _, faction, records = ns.Protocol.Decode(message)
   if not kind or not records then return end
-  local accepted, senderKey = false, nil
   local function process()
-    for _, fields in ipairs(records) do
-      local ok, key = handle(kind, fields, sender, distribution, faction, false)
-      if ok then accepted, senderKey = true, key end
-    end
+    T.Dispatch(kind, records, sender, distribution, faction)
   end
   if ns.Bounties and ns.Bounties.WithBulk then ns.Bounties.WithBulk(process) else process() end
 end
@@ -555,9 +562,7 @@ ns.Events.On("CHAT_MSG_ADDON", function(prefix, message, distribution, sender)
   local kind, _, faction, records = ns.Protocol.Decode(message)
   if not kind or not records then return end
   local function process()
-    for _, fields in ipairs(records) do
-      handle(kind, fields, sender or ns.Util.PlayerName(), distribution, faction, false)
-    end
+    T.Dispatch(kind, records, sender or ns.Util.PlayerName(), distribution, faction)
   end
   if ns.Bounties and ns.Bounties.WithBulk then ns.Bounties.WithBulk(process) else process() end
 end)

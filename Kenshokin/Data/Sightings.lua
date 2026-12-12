@@ -201,3 +201,5 @@ function S.Init()
     end
   end)
 end
+
+if ns.Diagnostics then ns.Diagnostics.Wrap(S, "ImportWire", "sighting.ImportWire") end

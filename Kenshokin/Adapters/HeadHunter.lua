@@ -185,18 +185,25 @@ local function importPosters(posters, enemies, now, bountyPay, activeRefs)
       end
       local poster = ns.Util.SafeName(p.owner) or "HeadHunter"
       local ref = tostring(id or (poster .. ":" .. (target or "") .. ":" .. created))
-      local paid = type(bountyPay) == "table" and bountyPay[id] ~= nil
+      local pay = type(bountyPay) == "table" and bountyPay[id] or nil
+      local payState = type(pay) == "table" and tostring(pay.status or "") or nil
+      local paid = payState == "paid"
+      local cleanRef = ref:gsub("[%c:;~,|]", ""):sub(1, 80)
       local hhActive = true
       if hh and hh.Bounties and type(hh.Bounties.IsActive) == "function" then
         local okAct, resAct = pcall(hh.Bounties.IsActive, hh.Bounties, p, now)
         if okAct then hhActive = resAct == true end
       end
-      if target and copper > 0 and copper <= 2147483647 and untilT > now and not paid and hhActive and ns.Bounties then
-        local cleanRef = ref:gsub("[%c:;~,|]", ""):sub(1, 80)
+      if target and copper > 0 and copper <= 2147483647 and untilT > now and not pay and hhActive and ns.Bounties then
         if activeRefs then activeRefs[cleanRef] = true end
         local kdb = ns.DB and ns.DB.Get and ns.DB.Get()
         local existing = kdb and kdb.reports and kdb.reports["headhunter:" .. cleanRef]
         if existing then
+          if existing.sourceState == "paid" or existing.sourceState == "claimed" or existing.sourceState == "void"
+              or existing.sourceState == "declined" then
+            existing.sourceState = nil
+            if ns.Events then ns.Events.Emit("BOUNTY_CHANGED", existing) end
+          end
           if existing.state == "void" then
             existing.state = "open"
             if ns.Beri then ns.Beri.Credit(existing) end
@@ -219,7 +226,9 @@ local function importPosters(posters, enemies, now, bountyPay, activeRefs)
           if ok then count = count + 1 end
         end
       elseif ns.Bounties and ns.Bounties.NoteSource then
-        ns.Bounties.NoteSource("headhunter", ref:gsub("[%c:;~,|]", ""):sub(1, 80), paid and "paid" or "void", true)
+        if activeRefs then activeRefs[cleanRef] = true end
+        local state = paid and "paid" or (pay and "claimed" or "void")
+        ns.Bounties.NoteSource("headhunter", cleanRef, state, false, type(pay) == "table" and pay.hunter or nil)
       end
     end
   end
@@ -317,7 +326,7 @@ function A.InitNow()
       end
     end
     for _, ref in ipairs(toClose) do
-      ns.Bounties.NoteSource("headhunter", ref, "void", true)
+      ns.Bounties.NoteSource("headhunter", ref, "void", false)
     end
   end
   return count > 0

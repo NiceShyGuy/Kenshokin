@@ -73,7 +73,9 @@ local function ensureActive(now)
   end
   local list, byTarget, nextExp = {}, {}, math.huge
   for _, report in pairs(reports) do
-    if type(report) == "table" and ACTIVE[report.state] == true then
+    local settledAtSource = type(report) == "table" and (report.sourceState == "paid" or report.sourceState == "void"
+      or report.sourceState == "declined" or report.sourceState == "claimed")
+    if type(report) == "table" and ACTIVE[report.state] == true and not settledAtSource then
       local exp = tonumber(report.expires) or 0
       if exp > now then
         list[#list + 1] = report
@@ -526,6 +528,8 @@ function B.Sweep()
   end
 end
 
+if ns.Diagnostics then ns.Diagnostics.Wrap(B, "Sweep", "bounty.Sweep") end
+
 function B.SetState(reportID, state, actor)
   local db = ns.DB.Get()
   local report = db.reports[reportID]
@@ -571,12 +575,19 @@ function B.SetState(reportID, state, actor)
   return true
 end
 
-function B.NoteSource(origin, originRef, sourceState, verified)
+function B.NoteSource(origin, originRef, sourceState, verified, actor)
   local report = ns.DB.Get().reports[tostring(origin) .. ":" .. tostring(originRef)]
   if not report then return false end
   local prevSource, prevVerified, prevState = report.sourceState, report.verified, report.state
   report.sourceState = sourceState
+  if actor and not report.hunter then
+    local hunter = ns.Util.SafeName(actor)
+    if hunter then report.hunter, report.hunterKey = hunter, ns.Util.NameKey(hunter) end
+  end
   if verified then report.verified, report.passive = true, false end
+  if report.verified and sourceState == "claimed" and report.state == "open" then
+    report.state, report.claimedAt = "claimed", ns.Util.Now()
+  end
   if report.verified and (sourceState == "paid" or sourceState == "declined" or sourceState == "void") then
     if sourceState == "paid" and (report.state == "claimed" or report.state == "dispute" or report.state == "open") then
       report.state, report.paidAt, report.payConfidence = "paid", ns.Util.Now(), "source"

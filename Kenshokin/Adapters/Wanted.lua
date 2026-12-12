@@ -85,7 +85,7 @@ function A.ImportPlayer(name, guid, player)
       guid = guid,
     })
   end
-  local t = tonumber(p.ownSeen)
+  local t = tonumber(p.ownSeen or p.lastSeen)
   if not t or t <= 0 then return false end
   local by = p.by or (ns.Util and ns.Util.PlayerName and ns.Util.PlayerName()) or "WantedDeadOrDead"
   return ns.Sightings.RecordExternal(d.name, {
@@ -134,8 +134,13 @@ local function importRecord(record, verified)
     sourceExpires = timestamp + 7 * 86400, expires = timestamp + 30 * 86400,
     verified = verified == true, passive = verified ~= true,
   })
-  if ns.Targets and ns.Targets.Touch and type(data.targetGuild) == "string" and data.targetGuild ~= "" then
-    ns.Targets.Touch(target, { guild = data.targetGuild })
+  if ns.Targets and ns.Targets.Touch then
+    ns.Targets.Touch(target, {
+      class = data.class,
+      level = tonumber(data.level),
+      race = data.race,
+      guild = type(data.targetGuild) == "string" and data.targetGuild ~= "" and data.targetGuild or nil,
+    })
   end
   if ns.Sightings and ns.Sightings.RecordExternal then
     A.ImportPlayer(target, data.target)

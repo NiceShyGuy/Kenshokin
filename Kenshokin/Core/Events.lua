@@ -9,8 +9,14 @@ function E.On(name, callback)
   return true
 end
 function E.Emit(name, ...)
-  for _, callback in ipairs(E.handlers[name] or {}) do
+  local list = E.handlers[name]
+  if not list then return end
+  local start = type(debugprofilestop) == "function" and debugprofilestop() or nil
+  for _, callback in ipairs(list) do
     local ok, err = pcall(callback, ...)
     if not ok and geterrorhandler then geterrorhandler()(err) end
+  end
+  if start and ns.Diagnostics and ns.Diagnostics.Add then
+    ns.Diagnostics.Add("event." .. name, debugprofilestop() - start)
   end
 end

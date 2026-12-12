@@ -1526,6 +1526,8 @@ function N.Refresh()
   if statsFrame and statsFrame:IsShown() then queueStatsRefresh() end
 end
 
+if ns.Diagnostics then ns.Diagnostics.Wrap(N, "Refresh", "nearby.Refresh") end
+
 function N.SetListMode(mode)
   mode = tonumber(mode) or 1
   listMode = ((mode - 1) % #LIST_LABELS) + 1

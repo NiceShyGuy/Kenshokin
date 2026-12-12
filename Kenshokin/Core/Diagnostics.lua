@@ -2,16 +2,20 @@ local _, ns = ...
 ns.Diagnostics = { samples = {}, messages = {} }
 local D = ns.Diagnostics
 
+function D.Add(name, elapsed)
+  local sample = D.samples[name]
+  if not sample then
+    sample = { count = 0, total = 0, max = 0 }
+    D.samples[name] = sample
+  end
+  sample.count, sample.total = sample.count + 1, sample.total + elapsed
+  if elapsed > sample.max then sample.max = elapsed end
+end
+
 function D.Measure(name, fn, ...)
   local start = type(debugprofilestop) == "function" and debugprofilestop() or nil
   local results = { pcall(fn, ...) }
-  if start then
-    local elapsed = debugprofilestop() - start
-    local sample = D.samples[name] or { count = 0, total = 0, max = 0 }
-    sample.count, sample.total = sample.count + 1, sample.total + elapsed
-    if elapsed > sample.max then sample.max = elapsed end
-    D.samples[name] = sample
-  end
+  if start then D.Add(name, debugprofilestop() - start) end
   if not results[1] then
     if geterrorhandler then geterrorhandler()(results[2]) end
     return

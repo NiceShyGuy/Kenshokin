@@ -45,15 +45,32 @@ local KNOWN_ADDON_PREFIXES = {
   HeadHunter = true,
 }
 
+-- WantedDeadOrDead already handles its own guild traffic when it is loaded, so Kenshokin only
+-- needs its passive WNTD reader when that addon is absent/disabled. WNTD messages are extremely
+-- frequent (tens of thousands per session), so cache the answer instead of doing a pcall'd
+-- C_AddOns lookup for every single one.
+local wantedLoaded = false
+local function refreshWantedLoaded()
+  wantedLoaded = _G.Wanted ~= nil
+  if not wantedLoaded and ns.Adapter and ns.Adapter.State then
+    wantedLoaded = ns.Adapter.State("WantedDeadOrDead", "WantedDeadOrDead") == "loaded"
+  end
+end
+
 frame:SetScript("OnEvent", function(_, event, ...)
   if event == "CHAT_MSG_ADDON" then
     local prefix = ...
-    if prefix ~= (ns.Protocol and ns.Protocol.PREFIX) and not KNOWN_ADDON_PREFIXES[prefix] then return end
-    if prefix == "WNTD" and ns.Adapter and ns.Adapter.State and ns.Adapter.State("WantedDeadOrDead", "WantedDeadOrDead") == "loaded" then return end
+    if prefix == (ns.Protocol and ns.Protocol.PREFIX) then
+      ns.Events.Emit(event, ...)
+      return
+    end
+    if not KNOWN_ADDON_PREFIXES[prefix] then return end
+    if prefix == "WNTD" and wantedLoaded then return end
     ns.Events.Emit(event, ...)
     return
   end
   if event == "ADDON_LOADED" and ... == addonName then
+    refreshWantedLoaded()
     ns.DB.Init()
     ns.Adapter.Init()
     ns.Transport.Init()
@@ -71,6 +88,7 @@ frame:SetScript("OnEvent", function(_, event, ...)
     if ns.Tooltip then ns.Tooltip.Init() end
     startTicker()
   elseif event == "ADDON_LOADED" then
+    if ... == "WantedDeadOrDead" then refreshWantedLoaded() end
     ns.Adapter.Refresh()
     if ... == "OpenMap" then ns.MapOpen.Init() end
     if ... == "WantedDeadOrDead" then ns.WantedAdapter.Init() end

@@ -1,5 +1,13 @@
 # Change Log
 
+## 0.2.7
+
+- Cut overhead from the huge Wanted (`WNTD`) addon stream: its loaded state is cached instead of a pcall'd addon lookup on every message. `/kk` debug profiling now also covers addon dispatch, event callbacks, nearby refresh, sighting import, and bounty sweep so future hitches can be traced to a handler.
+- Updated Bankai Hub sync to the 1.15 schema: shared sightings now carry class, level, and guild; claims (`B`), payments (`BP`), and killer confirmations (`BR`) map to claimed/paid instead of being read as paid; saved posts follow the addon's `claims`/`paid`/`got` tables and `D.BountyState`.
+- Wanted imports preserve the poster's `Name-Realm` origin and copy class, race, level, and target guild onto the bounty target.
+- HeadHunter bounties now read the poster's payment status (`claimed`, `paid`, `unpaid`) instead of treating any payment row as paid, and a poster that becomes active again reopens its bounty.
+- Bankai Hub 1.15.107 support: its new packed kill/kudos lines don't touch the bounty protocol, so no extra handling is needed. Bankai Hub bounties now take class, level, guild, and race from its profile cards, and existing Bankai Hub bounties are backfilled once per card set without changing their last-seen times.
+
 ## 0.2.6
 
 - Layer swaps now match LayerSwap's 6-second auto-leave delay. **Auto leave layer swap** defaults off; when enabled, Kenshokin waits 6 seconds after swap completion before leaving the group, avoiding immediate returns to the original layer. Checkbox sits under **Proof screenshot on bounty kill**.
