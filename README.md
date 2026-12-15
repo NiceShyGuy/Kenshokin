@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="imgs/Kenshokin.png" width="192" alt="Kenshokin icon">
+  <img src="imgs/Kenshokin.png" width="192" alt="Kenshokin">
 </p>
 
 # Kenshokin
@@ -11,11 +11,13 @@ Bounties, enemy sightings, map pins, and PvP scores for World of Warcraft: Forev
 | <img src="https://raw.githubusercontent.com/NiceShyGuy/Kenshokin/refs/heads/main/imgs/Screenshot3.png" height="200" alt="Enemy Statistics"> | <img src="https://raw.githubusercontent.com/NiceShyGuy/Kenshokin/refs/heads/main/imgs/Screenshot4.png" height="200" alt="Kenshokin screenshot"> |
 |:---:|:---:|
 
-## Install and open
+## Install
 
-1. Put the `Kenshokin` folder in `Interface\AddOns`.
-2. Restart the game or type `/reload`.
-3. Open with `/kk`, the minimap button, or a key binding.
+1. [Install/Download from CurseForge.](https://www.curseforge.com/wow/addons/kenshokin-bounty-wanted)
+   Updated downloads will not be published here. Latest version [0.2.8](https://www.curseforge.com/wow/addons/kenshokin-bounty-wanted)
+3. Put the `Kenshokin` folder in `Interface\AddOns`.
+4. Restart the game or type `/reload`.
+5. Open with `/kk`, the minimap button, or a key binding.
 
 ## Using Kenshokin
 
