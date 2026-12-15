@@ -1,5 +1,0 @@
-<Bindings>
-	<Binding name="KENSHOKIN_TOGGLE" header="KENSHOKIN" category="ADDONS">
-		Kenshokin_Toggle()
-	</Binding>
-</Bindings>

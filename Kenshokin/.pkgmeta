@@ -1,5 +1,0 @@
-package-as: Kenshokin
-enable-nolib-creation: no
-
-ignore:
-  - docs
