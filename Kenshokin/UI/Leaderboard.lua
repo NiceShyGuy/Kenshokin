@@ -1,3 +1,0 @@
-local _, ns = ...
-ns.LeaderboardUI = {}
-function ns.LeaderboardUI.Rows(period, query) return ns.Beri.Leaderboard(period, false, query) end
