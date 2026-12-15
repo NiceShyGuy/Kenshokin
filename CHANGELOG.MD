@@ -1,5 +1,9 @@
 # Change Log
 
+## 0.2.9
+
+- Poster bans on the Blacklist now expire and are automatically removed after 30 days.
+
 ## 0.2.8
 
 - Imported companion bounties now fill their missing target data from the source addon itself: WantedDeadOrDead bounties copy the poster's last sighting (zone, map position, class, level, race, guild), HeadHunter uses its enemy record's last map, and Bankai Hub reads its `lastSeen` records plus profile and roster cards. Existing imports are refreshed on the normal poll without re-saving rewards or emitting duplicate changes.
