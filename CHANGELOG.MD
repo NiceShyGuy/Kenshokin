@@ -1,5 +1,9 @@
 # Change Log
 
+## 0.3.1
+
+- Hardened `KenshokinNet` channel auto-join and persistence: deferred joining until `PLAYER_ENTERING_WORLD` (instead of `ADDON_LOADED`), alternated `JoinPermanentChannel` / `JoinChannelByName` with automatic retries (`+1s`, `+4s`, `+8s`, post-combat, and on `YOU_LEFT` / `THROTTLED` notices), hid the channel from chat tabs asynchronously after join, and prevented companion channel sync (`BankaiHubData*` / `HeadHunterSync`) from occupying slots before `KenshokinNet` joins.
+
 ## 0.3.0
 
 - Enemy players whose pet or minion targets you now show up in Nearby as targeting you and trigger the raid alert, with targeting, engagement and alerts attributed to the pet's owner player (resolved from unit owner/tooltip data, carrying the owner's name, class, level and guild).
