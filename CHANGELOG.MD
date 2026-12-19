@@ -1,5 +1,11 @@
 # Change Log
 
+## 0.3.5
+
+- Matched win/loss skull pin size on the World Map and OpenMap to unselected heatmap pins at every zoom (`9px` zoomed in, `10px` zoomed out instead of `6px`).
+- Updated the `10s` `channelWatch` check in `Kenshokin/Net/Transport.lua` to run `compactEmptyChannels()` whenever `KenshokinNet` is already joined (out of combat and instances), cleaning up any `Empty` channel gaps left behind after initial login/reload timers finish.
+- Fixed enemy players missing from the Nearby window when hovered, targeted, or shown on nameplates: removed the `UnitCanAttack` rejection from `Nearby.scanUnit`, tracked nameplate tokens from `NAME_PLATE_UNIT_ADDED` / `NAME_PLATE_UNIT_REMOVED`, resolved nameplate frames through `NamePlateBaseMixin:GetUnit()` (`unitToken`), switched `Sightings.Spot` to `UnitIsEnemy`, and restored `N.Refresh()` row creation, showing, and hiding for rows beyond the list length.
+
 ## 0.3.4
 
 - Fixed Enemy Statistics encounter win/loss reconciliation reading `entry.r` instead of `entry.result` (`"W"` / `"L"`), so existing win/loss records in `db.encounters` now populate `Win` and `Loss` counts immediately on load.
