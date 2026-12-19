@@ -1,5 +1,9 @@
 # Change Log
 
+## 0.3.4
+
+- Fixed Enemy Statistics encounter win/loss reconciliation reading `entry.r` instead of `entry.result` (`"W"` / `"L"`), so existing win/loss records in `db.encounters` now populate `Win` and `Loss` counts immediately on load.
+
 ## 0.3.3
 
 - Fixed Enemy Statistics `Win` / `Loss` counts showing `0 / 0` when a win or loss was already recorded on the heatmap or map skull pins: `targetInfo()`, `statisticsItems()`, and `refreshStats()` now reconcile counts across `enemySightings`, `targets`, and `encounters`.
