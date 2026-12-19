@@ -1,8 +1,13 @@
 # Change Log
 
+## 0.3.3
+
+- Fixed Enemy Statistics `Win` / `Loss` counts showing `0 / 0` when a win or loss was already recorded on the heatmap or map skull pins: `targetInfo()`, `statisticsItems()`, and `refreshStats()` now reconcile counts across `enemySightings`, `targets`, and `encounters`.
+- Hardened `KenshokinNet` channel persistence across logins, reloads, combat, deaths, and instances: switched `T.Join()` to prefer `JoinPermanentChannel`, joined `1s` after reload (`8s` on fresh login), tracked `joinWaits` during combat/instances to rejoin on `PLAYER_REGEN_ENABLED` (`+1s`) or instance exit, added `PLAYER_ALIVE`, `PLAYER_UNGHOST`, `CHANNEL_UI_UPDATE`, `CHANNEL_LEFT`, and `ZONE_CHANGED_NEW_AREA` rejoin handlers plus a `10s` channel-presence watch, and compacted `Empty` channel gaps (`4s` after reload, `11s` after login) after channels settle.
+
 ## 0.3.2
 
-- Fixed inconsistent `KenshokinNet` joining on reload/login: removed `compactEmptyChannels` channel-swap churn during login, deferred companion channel sync out of `ADDON_LOADED`, and called `JoinChannelByName` directly on `PLAYER_LOGIN` and `PLAYER_ENTERING_WORLD` (with backoff retries on `CHANNEL_UI_UPDATE` and `PLAYER_REGEN_ENABLED`).
+- Fixed inconsistent `KenshokinNet` joining on reload/login by removing `compactEmptyChannels` channel-swap churn and calling `JoinChannelByName` directly with backoff retries on `CHANNEL_UI_UPDATE` and `PLAYER_REGEN_ENABLED`.
 - Fixed inaccurate initial heatmap sighting coordinates when right-clicking a target in the Nearby or Enemy Statistics windows to post a bounty after releasing spirit: right-click posting now seeds the sighting from the target's last-seen `live` or `enemySightings` coordinates (`fx`, `fy`, `mapID`, `lastSeen`), and `Nearby.scanUnit` / `Sightings.Spot` / `Bounties.Post` skip recording player coordinates while `UnitIsGhost("player")` is true.
 
 ## 0.3.1
