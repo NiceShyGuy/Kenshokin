@@ -1,5 +1,10 @@
 # Change Log
 
+## 0.3.2
+
+- Fixed inconsistent `KenshokinNet` joining on reload/login: removed `compactEmptyChannels` channel-swap churn during login, deferred companion channel sync out of `ADDON_LOADED`, and called `JoinChannelByName` directly on `PLAYER_LOGIN` and `PLAYER_ENTERING_WORLD` (with backoff retries on `CHANNEL_UI_UPDATE` and `PLAYER_REGEN_ENABLED`).
+- Fixed inaccurate initial heatmap sighting coordinates when right-clicking a target in the Nearby or Enemy Statistics windows to post a bounty after releasing spirit: right-click posting now seeds the sighting from the target's last-seen `live` or `enemySightings` coordinates (`fx`, `fy`, `mapID`, `lastSeen`), and `Nearby.scanUnit` / `Sightings.Spot` / `Bounties.Post` skip recording player coordinates while `UnitIsGhost("player")` is true.
+
 ## 0.3.1
 
 - Hardened `KenshokinNet` channel auto-join and persistence: deferred joining until `PLAYER_ENTERING_WORLD` (instead of `ADDON_LOADED`), alternated `JoinPermanentChannel` / `JoinChannelByName` with automatic retries (`+1s`, `+4s`, `+8s`, post-combat, and on `YOU_LEFT` / `THROTTLED` notices), hid the channel from chat tabs asynchronously after join, and prevented companion channel sync (`BankaiHubData*` / `HeadHunterSync`) from occupying slots before `KenshokinNet` joins.
