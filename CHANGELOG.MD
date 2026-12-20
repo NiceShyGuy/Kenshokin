@@ -1,10 +1,22 @@
 # Change Log
 
+## 0.3.7
+
+- Fixed layer reporting for other KenshokinNet peers: layer reports are now sent promptly over the `KenshokinNet` channel instead of waiting for a UI action to flush the queue.
+- Updated the Known Layers dropdown to show at most 9 layers at a time with mouse-wheel scrolling when more layers are known.
+
+## 0.3.6
+
+- Reduced Bounty Board hitching and memory churn: board rows now render through a pooled visible-window list instead of creating a row frame and fonts for every bounty, poster class lookups share a cached lookup table refreshed once a minute, guild-member and seen-count caches rebuild only for the requested guild or data change, and board search is debounced (`0.15s`).
+- Fixed `MainWindow.lua` exceeding Lua's 200-local limit (moved shared constants into the existing `C` table and removed dead code), restoring `ns.MainWindow` loading, and guarded `Commands.Run` against a nil `MainWindow`.
+- Fixed Enemy Statistics showing only KOS targets instead of regular enemies seen and fought: active-bounty KOS sync now keys per target instead of report ID, stale shared KOS entries are pruned, auto-KOS records no longer stamp `lastSeen` as now, KOS entries no longer consume the ordinary sighting cap, and Win/Loss history is reconciled from target profiles and encounters even when a sighting record is missing.
+
 ## 0.3.5
 
 - Matched win/loss skull pin size on the World Map and OpenMap to unselected heatmap pins at every zoom (`9px` zoomed in, `10px` zoomed out instead of `6px`).
 - Updated the `10s` `channelWatch` check in `Kenshokin/Net/Transport.lua` to run `compactEmptyChannels()` whenever `KenshokinNet` is already joined (out of combat and instances), cleaning up any `Empty` channel gaps left behind after initial login/reload timers finish.
 - Fixed enemy players missing from the Nearby window when hovered, targeted, or shown on nameplates: removed the `UnitCanAttack` rejection from `Nearby.scanUnit`, tracked nameplate tokens from `NAME_PLATE_UNIT_ADDED` / `NAME_PLATE_UNIT_REMOVED`, resolved nameplate frames through `NamePlateBaseMixin:GetUnit()` (`unitToken`), switched `Sightings.Spot` to `UnitIsEnemy`, and restored `N.Refresh()` row creation, showing, and hiding for rows beyond the list length.
+- Fixed blocked `KenshokinNearbyFrame:SetHeight()` actions during combat by deferring Nearby frame resizing, anchoring, list-child height, row text anchors, and scroll clamping to `PLAYER_REGEN_ENABLED`.
 
 ## 0.3.4
 
