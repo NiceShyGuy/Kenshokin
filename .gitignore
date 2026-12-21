@@ -2,8 +2,8 @@ PLAN.MD
 TASKS.MD
 REFERENCES.MD
 check_lua.py
-test_logic.py
-test_protocols.py
+*test*.py
+tests/
 docs
 README-CURSEFORGE.MD
 README-WOWINTERFACE.MD
@@ -11,4 +11,4 @@ CHANGELOG-CURSEFORGE.MD
 CHANGELOG-WOWINTERFACE.MD
 .mcp.json
 __pycache__
-0.3.7.zip
+0.3.8.zip
