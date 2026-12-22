@@ -1,7 +1,13 @@
 # Change Log
 
+## 0.4.1
+
+- Expanded KenshokinNet distribution with active-peer addon-whisper fanout, cross-realm links through Battle.net and remembered contacts, and a player-interaction-triggered `#KK` channel fallback limited to three messages per interaction. Added negotiated message-prefix lanes while preserving the legacy prefix; update/version, presence/blacklist, layer, bounty, sighting, and leaderboard records use these routes.
+- Corrected addon-message prefix registration result handling so failed registrations cannot be mistaken for available transport lanes.
+
 ## 0.4.0
 
+- Rebuilt KenshokinNet sync on the registered addon-message channel transport: an eight-message opening burst with paced refill, result-aware retry and lockdown handling, online peer discovery, targeted whisper replies, and periodic repair for version/presence, layer, bounty, and leaderboard data. Sync also starts on login/reload, is conservatively retried when the main window opens, and can be requested from the layer refresh and leaderboard share/refresh controls.
 - Removed the combat-only pause from the outbound KenshokinNet queue; queued messages continue flushing while the client is joined to the channel, subject to existing rate limits.
 - Added a bounded deferred KenshokinNet outbox and atomic packed-batch admission; legacy kill sync and bounty catch-up retry on saturation, failed bounty pulls retain their retry eligibility, and layer/presence state is only marked sent after queue acceptance.
 - Fixed layer IDs disagreeing with LayerSwap by preferring its live current-layer display over cached creature-GUID or reload readings.

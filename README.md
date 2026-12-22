@@ -16,7 +16,7 @@ Bounties, enemy sightings, map pins, and PvP scores for World of Warcraft: Forev
 ## Install
 
 1. [Install/Download from CurseForge.](https://www.curseforge.com/wow/addons/kenshokin-bounty-wanted)
-   Updated downloads will not be published here. Latest version [0.3.8](https://www.curseforge.com/wow/addons/kenshokin-bounty-wanted)
+   Updated downloads will not be published here. Latest version [0.4.1](https://www.curseforge.com/wow/addons/kenshokin-bounty-wanted)
 3. Put the `Kenshokin` folder in `Interface\AddOns`.
 4. Restart the game or type `/reload`.
 5. Open with `/kk`, the minimap button, or a key binding.
@@ -33,7 +33,13 @@ Bounties, enemy sightings, map pins, and PvP scores for World of Warcraft: Forev
 
 ### Supporting other bounty addons
 
-Kenshokin shares bounties, sightings, target details, claims, leaderboard/PvP records, and layer data with other addons over **KenshokinNet**. To post a bounty from Lua, call:
+Kenshokin syncs update/version notices, online presence and blacklist data, layer reports, bounties and sightings, claims, Beri totals, and both leaderboards over **KenshokinNet**. It uses registered addon messages with negotiated `KENSHOKIN` through `KENSHOKIN6` prefixes, plus targeted addon whispers to known active peers. Same-realm peers are discovered from the channel roster. Cross-realm peers are reached through whispers to online Battle.net friends, remembered contacts, and players who greet from another realm; records received over a realm link are relayed to local peers and other known links.
+
+As an additional channel path, Kenshokin queues `#KK`-prefixed chat lines and sends up to three during a player-triggered interaction (UI click/open or command). Queued lines wait for an interaction and are filtered out of chat windows. Kenshokin also accepts legacy `#KK` messages from older clients. Channel paths require joining `KenshokinNet`; the addon joins automatically unless you leave it manually. The outbound queues pace messages and retry API throttle or lockdown refusals. A successful API result means the client accepted a packet, not that every peer acknowledged delivery.
+
+Sync starts on login/reload, retries conservatively when the main window opens, and can also be requested with `/kk sync` or from the layer refresh and leaderboard Share / Refresh controls. The command reports queue, send, receive, and retry counters.
+
+To post a bounty from Lua, call:
 
 ```lua
 KenshokinAPI.PostBounty({
@@ -45,7 +51,7 @@ KenshokinAPI.PostBounty({
 })
 ```
 
-`reward = { kind = "gold", amount = copper }`, `{ kind = "item", itemID = id, count = n }`, or `{ kind = "none", amount = 0 }` can be passed instead of `gold`/`silver`/`copper` or `itemID`/`count`. `target` is required; `poster`, `source`, `note`, `duration`, location, target profile fields, and `t`/`seenAt` are optional. Kenshokin imports the bounty and broadcasts it as an `EXT_POST` (`A`) record.
+`reward = { kind = "gold", amount = copper }`, `{ kind = "item", itemID = id, count = n }`, or `{ kind = "none", amount = 0 }` can be passed instead of `gold`/`silver`/`copper` or `itemID`/`count`. `target` is required; `poster`, `source`, `note`, `duration`, location, target profile fields, and `t`/`seenAt` are optional. Kenshokin imports the bounty and publishes it through the network queue as an `EXT_POST` (`A`) record.
 
 - **`EXT_POST` (`A`)** — external bounty post (20 fields): target, poster, source, reward type (`gold`/`item`/`none`), reward amount (copper), item ID, item count, note (`-` if none), duration in days (`7`/`14`/`30`), zone, map ID, x, y, layer, class, level, race, guild, GUID, timestamp.
 - **`BOUNTY` (`B`)** — bounty sync/update (12 fields): ref, target, poster, reward type, reward amount (copper), note, created timestamp, expiry timestamp, verified (`1`/`0`), item ID, item count, source expiry timestamp.
@@ -63,13 +69,19 @@ KenshokinAPI.PostBounty({
 - **`SWAP_REQ` (`W`)** — layer swap request (4 fields): requester, target layer ID, zone, timestamp.
 - **`SWAP_DONE` (`K`)** — layer swap completion (3 fields): host, requester, timestamp.
 - **`HELLO` (`H`)** — peer greeting (2 fields): player, timestamp.
-- **`PRESENCE` (`N`)** — peer heartbeat (3 fields): player, timestamp, ban list (`name/name` or `-`).
+- **`PRESENCE` (`N`)** — peer heartbeat (3 fields): player, timestamp, then either addon version or ban list (`name/name` or `-`); current clients send separate version and ban-list records.
+- **`CAPS` (`6`)** — transport capability notice (2 fields): player, supported prefix-lane count. Older clients ignore it and continue using `KENSHOKIN`.
 - **`QUERY` (`Q`)** — catch-up request (2 fields): since timestamp, record limit.
 - **`OFFER` (`O`)** — catch-up summary (3 fields): open-bounty count, newest timestamp, digest.
 - **`DATA` (`D`)** — accepted catch-up wrapper (3 fields): two placeholder fields, then an encoded `BOUNTY` record (not sent by Kenshokin).
 - **`RELAY` (`R`)** — accepted relay wrapper (3 fields): hop count, placeholder, then an encoded `BOUNTY` or `SIGHTING` record with `#` in place of `;` (not sent by Kenshokin).
+- **`LAYER_QUERY` (`U`)** — request for current layer data (1 field): request timestamp.
+- **`SCORE_STATUS` (`I`)** — leaderboard stream summary (4 fields): owner, revision, event count, digest.
+- **`SCORE_DELTA` (`J`)** — incremental leaderboard update (6 fields): owner, base revision, new revision, event count, digest, encoded event payload.
+- **`SCORE_SYNC_REQ` (`T`)** — leaderboard repair request (5 fields): stream owner, local revision, digest, partial snapshot revision, received-chunk bitmap.
+- **`SCORE_CHUNK` (`Z`)** — leaderboard snapshot chunk (7 fields): stream owner, revision, chunk index, total chunks, event count, digest, encoded event payload.
 
-Send a sighting directly to the `KenshokinNet` channel with a `#KK` message. This Alliance example uses a fresh timestamp; use faction code `H` for Horde. The target must have an open bounty, and the sender must not be the target.
+Send a sighting to the `KenshokinNet` channel using the registered Kenshokin addon-message prefix. This Alliance example uses a fresh timestamp; use faction code `H` for Horde. The target must have an open bounty, and the sender must not be the target.
 
 ```lua
 local function base36(value)
@@ -82,16 +94,54 @@ local function base36(value)
   return encoded
 end
 
+local prefix = "KENSHOKIN"
+if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then
+  C_ChatInfo.RegisterAddonMessagePrefix(prefix)
+end
 local channelID = GetChannelName("KenshokinNet")
-local send = SendChatMessage or (C_ChatInfo and C_ChatInfo.SendChatMessage)
-if channelID and channelID > 0 and send then
+if channelID and channelID > 0 and C_ChatInfo and C_ChatInfo.SendAddonMessage then
   local fields = {
     "Enemy", base36(time()), "Elwynn Forest", base36(1429),
     "0.4500", "0.6000", "-", "MyCharacter", "ROGUE", base36(60),
     "Human", "Enemy Guild", "Player-1-00000001",
   }
-  send("#KK 1AS:" .. table.concat(fields, ";"), "CHANNEL", nil, channelID)
+  local result = C_ChatInfo.SendAddonMessage(prefix, "1AS:" .. table.concat(fields, ";"), "CHANNEL", tostring(channelID))
+  local accepted = Enum and Enum.SendAddonMessageResult
+    and result == Enum.SendAddonMessageResult.Success
+  if not accepted then
+    print("KenshokinNet rejected the sighting packet: " .. tostring(result))
+  end
 end
+```
+
+For addon integrations that receive traffic, register the same prefix and handle `CHAT_MSG_ADDON`. Restrict channel traffic to `KenshokinNet`; direct replies arrive as `WHISPER` messages. Send a peer-specific response with `C_ChatInfo.SendAddonMessage(prefix, wireMessage, "WHISPER", peerName)`. These packets are addon data and will not appear as ordinary chat lines:
+
+```lua
+local prefix = "KENSHOKIN"
+C_ChatInfo.RegisterAddonMessagePrefix(prefix)
+local frame = CreateFrame("Frame")
+frame:RegisterEvent("CHAT_MSG_ADDON")
+frame:SetScript("OnEvent", function(_, _, receivedPrefix, message, distribution, sender, _, _, _, channelName)
+  if receivedPrefix ~= prefix then return end
+  local channel = type(channelName) == "string" and channelName:gsub("^%d+%.%s*", "") or ""
+  if distribution == "CHANNEL" and channel ~= "KenshokinNet" then return end
+  if distribution ~= "CHANNEL" and distribution ~= "WHISPER" then return end
+  -- Validate and dispatch the protocol record for this sender and route.
+end)
+```
+
+To receive the player-triggered channel-chat fallback, listen to `CHAT_MSG_CHANNEL` too. It uses the same protocol payload after the `#KK ` marker and is filtered from chat windows:
+
+```lua
+local frame = CreateFrame("Frame")
+frame:RegisterEvent("CHAT_MSG_CHANNEL")
+frame:SetScript("OnEvent", function(_, _, message, _, _, _, channelName, _, _, _, baseName)
+  local channel = type(baseName) == "string" and baseName
+    or (type(channelName) == "string" and channelName:gsub("^%d+%.%s*", "") or "")
+  if channel:lower() ~= "kenshokinnet" or type(message) ~= "string" or message:sub(1, 4) ~= "#KK " then return end
+  local wireMessage = message:sub(5)
+  -- Validate and dispatch wireMessage using the same protocol parser.
+end)
 ```
 
 ### Claiming rewards
