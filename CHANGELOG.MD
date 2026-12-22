@@ -1,5 +1,11 @@
 # Change Log
 
+## 0.4.3
+
+- Improved HeadHunter imports to recognize shared bounty lists and ruleset-specific channels while confirming entries before import.
+- Fixed window resizing, dropdown dismissal and layer-button toggling; clicking sort options now updates the bounty board order.
+- World PVP leaderboard sync now shares each player's class and level and retains that information in received rows.
+
 ## 0.4.2
 
 - Layer picker now displays up to six rows without a scrollbar and enables scrolling for larger lists; all dropdown menus close when clicking outside the menu.
