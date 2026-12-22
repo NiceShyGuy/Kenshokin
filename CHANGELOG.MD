@@ -1,8 +1,15 @@
 # Change Log
 
+## 0.4.2
+
+- Layer picker now displays up to six rows without a scrollbar and enables scrolling for larger lists; all dropdown menus close when clicking outside the menu.
+- Reworked sync so all application data, including online presence, layers and swaps, bounties and sightings, both leaderboards, and blacklist snapshots, is sent and received over paced, hop-limited addon-message whisper gossip. KenshokinNet is used only to discover same-realm roster members; no channel-addon or `#KK` data fallback is used or accepted. Cross-realm peers are discovered through Battle.net, remembered contacts, and incoming greetings. Gossip fragments larger records, queues messages until peers are discovered, reassembles them before processing, and suppresses duplicate forwarding.
+- Layer refresh now shares your current layer and asks peers to report theirs; leaderboard refresh publishes local changes and requests peer snapshots. Refresh traffic uses addon whispers without the channel-chat fallback, with feedback while peer responses are pending.
+- Bounty posts and updates are now queued immediately for peer-whisper gossip without channel-chat fallback. Bounty board catch-up starts on login, reload, or relaunch and is retriggered by opening the main window no more than once every five minutes.
+- Fixed the main-window resize grip so the opposite corner stays anchored while resizing and the grip follows the cursor.
+
 ## 0.4.1
 
-- Expanded KenshokinNet distribution with active-peer addon-whisper fanout, cross-realm links through Battle.net and remembered contacts, and a player-interaction-triggered `#KK` channel fallback limited to three messages per interaction. Added negotiated message-prefix lanes while preserving the legacy prefix; update/version, presence/blacklist, layer, bounty, sighting, and leaderboard records use these routes.
 - Corrected addon-message prefix registration result handling so failed registrations cannot be mistaken for available transport lanes.
 
 ## 0.4.0
