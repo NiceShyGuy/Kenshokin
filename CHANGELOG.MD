@@ -1,5 +1,12 @@
 # Change Log
 
+## 0.4.0
+
+- Removed the combat-only pause from the outbound KenshokinNet queue; queued messages continue flushing while the client is joined to the channel, subject to existing rate limits.
+- Added a bounded deferred KenshokinNet outbox and atomic packed-batch admission; legacy kill sync and bounty catch-up retry on saturation, failed bounty pulls retain their retry eligibility, and layer/presence state is only marked sent after queue acceptance.
+- Fixed layer IDs disagreeing with LayerSwap by preferring its live current-layer display over cached creature-GUID or reload readings.
+- Poll LayerSwap's current display once per second so layer changes without a game event are published promptly over KenshokinNet instead of waiting for the heartbeat.
+
 ## 0.3.9
 
 - Rebuilt Bounty Hunters and World PVP leaderboard sync over `KenshokinNet` as a revisioned, checksummed per-player event stream: compact status announcements and live deltas for changes, chunked snapshot catch-up with verification and resume on login, relog, reload, or missed updates, and peer-relayed cached snapshots when an owner is offline. Purging re-fetches peers, and legacy score/kill messages are still accepted.
