@@ -1,5 +1,12 @@
 # Change Log
 
+## 0.3.9
+
+- Rebuilt Bounty Hunters and World PVP leaderboard sync over `KenshokinNet` as a revisioned, checksummed per-player event stream: compact status announcements and live deltas for changes, chunked snapshot catch-up with verification and resume on login, relog, reload, or missed updates, and peer-relayed cached snapshots when an owner is offline. Purging re-fetches peers, and legacy score/kill messages are still accepted.
+- Reduced UI and event hitches during bounty bursts: cached active bounty listings, skipped redundant full same-faction scans on reads, coalesced metadata/mail/companion change events, deferred companion target imports to a time-budgeted queue, limited heatmap aggregation to active bounty targets, and formatted only visible board rows while keeping all bounty, layer, and map features unchanged.
+- Added on-demand layer updates over `KenshokinNet`: a `Refresh` button beside "Known Layers (click to request swap)" broadcasts a layer query, and every receiving Kenshokin client immediately replies with its current layer and presence beacon. Opening the Known Layers menu also requests fresh layer data.
+- Fixed the online count and layer list on login, relog, reload, and relaunch: joining `KenshokinNet` now immediately publishes the local layer, replies with presence, and requests every online peer's layer. Any received protocol message refreshes that peer's online presence, the verified `KenshokinNet` channel roster now counts as online while fresh, and presence beacons run more frequently with a shorter `5m` online window.
+
 ## 0.3.8
 
 - Truncated long target and sighting text before the reward column; made bounty-row tooltip instructions conditional on expandability and ownership, and corrected right-click guidance. Tracking a bounty now alerts on fresh Kenshokin, BankaiHub, WantedDeadOrDead, and HeadHunter sightings, replaces prior tracked-target routes when newer coordinates arrive, and offers a two-message `inv` invite request to any identifiable spotter. Kenshokin sightings can automatically request a layer swap.
