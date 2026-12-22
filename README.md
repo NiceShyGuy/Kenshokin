@@ -16,7 +16,7 @@ Bounties, enemy sightings, map pins, and PvP scores for World of Warcraft: Forev
 ## Install
 
 1. [Install/Download from CurseForge.](https://www.curseforge.com/wow/addons/kenshokin-bounty-wanted)
-   Updated downloads will not be published here. Latest version [0.4.3](https://www.curseforge.com/wow/addons/kenshokin-bounty-wanted)
+   Updated downloads will not be published here. Latest version [0.4.4](https://www.curseforge.com/wow/addons/kenshokin-bounty-wanted)
 3. Put the `Kenshokin` folder in `Interface\AddOns`.
 4. Restart the game or type `/reload`.
 5. Open with `/kk`, the minimap button, or a key binding.
@@ -175,6 +175,10 @@ Use **Set 3rd-party settings** in Kenshokin Settings to apply recommended compan
 - Sharing and Display → Kill proof and check: proof screenshots off
 - Sharing and Display → Maps: current stats on the map off
 - Fight Layer → Fight layer: off
+- Settings → Ranks → Where ranks show: Rank on nameplates, Rank over the target frame, Show the class card on enemy targets, Belt banners, and Belt animations — off
+- Settings → Ranks → Reading ranks: Read players' honorable kills — off
+- Settings → Sharing and display → Display: Show enemies on the world map, Show bounty trails on the world map, and Remind me about the Wanted app — off
+- Settings → Sharing and display → Nameplate badges: Badges above enemy players' nameplates, Bounty badge, Kill on Sight badge, Healer badges on enemies, Healer badges on friendly players, and Look at players' talents — off; Badge size — small
 
 **Bankai Hub**
 - Tell me about new posts → Shout-out banners (60s and epics): off

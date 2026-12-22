@@ -1,5 +1,9 @@
 # Change Log
 
+## 0.4.4
+
+- Expanded the WantedDeadOrDead recommendations to disable rank and class-card overlays, belt callouts, map displays, app reminders, and enemy badges; healer/talent badges are disabled and badge size is set to small.
+
 ## 0.4.3
 
 - Improved HeadHunter imports to recognize shared bounty lists and ruleset-specific channels while confirming entries before import.
