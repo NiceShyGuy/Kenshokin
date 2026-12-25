@@ -1,5 +1,18 @@
 # Change Log
 
+## 0.4.5
+
+- Fixed World PVP Nemesis tracking: losses update totals, nemeses sort by losses then most recent loss, local lists rebuild from enemy statistics and encounter history (including saved target loss counts) on login/reload, and corrected events sync to online peers after adapter imports. Received peer PvP rows persist locally, legacy `PVP_WINS` summaries merge into existing rows without wiping kills, nemeses, or KP, and cached score-sync streams restore missing rows.
+- Added a sortable, searchable **Source** column (and exact `YYYY-MM-DD HH:MM` timestamp in row tooltips) to **Enemy Statistics** showing the spotter's full character name or canonical addon name (`Kenshokin`, `BankaiHub`, `WantedDeadOrDead`, or `HeadHunter`). Wins, losses, and pet/player sightings now consistently record zone, coordinates, and spotter name, backfill missing legacy fields on reload, prune incomplete `0/0` non-KOS sightings, and stop fabricating `lastSeen` timestamps on metadata imports.
+- Enforced strict KOS/Bounty and win/loss isolation: companion addons (`BankaiHub`, `WantedDeadOrDead`, `HeadHunter`) only update sightings with valid zone and coordinates for KOS or bountied targets (individual or guild-wide) and never alter wins/losses; imported companion bounties are automatically added to KOS and Enemy Statistics with available sighting data and spotter/poster attribution; non-KOS/non-bounty enemies stay strictly local to Kenshokin.
+- Updated guild-wide bounty tracking so members spotted by Kenshokin or `WantedDeadOrDead` are marked KOS in Nearby and Enemy Statistics, added or updated under the guild bounty's Bounty Board sub-rows with zone, coordinates, timestamp, and spotter attribution, and forwarded from Kenshokin to `WantedDeadOrDead`.
+- Fixed Enemy Statistics to show only locally encountered enemies: peer/companion-addon sightings no longer update personal stats or create auto-KOS rows, existing external-only/auto-KOS records are cleaned on reload, and local WantedDeadOrDead win/loss totals stay visible. Enemy Statistics now uses the actual last sighting time instead of the latest profile touch.
+- Suppressed the "No player named ... is currently playing" chat errors from peer-whisper sync.
+- Expanded peer discovery and sync across every WoW Forever route: guild, party/raid, `KenshokinNet` channel addon messages, click-flushed `#KK` chat, six rotated `KENSHOKIN` whisper lanes, and `KENSB` Battle.net game data. Added roster/Battle.net/`C_Club` discovery, five-hop gossip with duplicate suppression, login/window catch-up, and layer publication/requests on join and discovery.
+- Added **Copy community invite** and `/kk community` for the Battle.net community link (no browser launch). **Debug messages** defaults off and gates chat output; `KenshokinNet` roster/notice and `#KK` lines are filtered from chat.
+- Added a community prompt on entering the world that explains how joining the Kenshokin Battle.net community expands peer discovery and cross-realm sync, with **Don't show again**, **Copy invite link** (selects the URL for Ctrl+C; no browser launch or auto-join), and **OK**.
+- Hardened multi-route delivery with lane rotation, click-only `#KK` flushing, party/group gossip coverage, local/Battle.net redistribution, and higher discovery/relay/outbox limits.
+
 ## 0.4.4
 
 - Expanded the WantedDeadOrDead recommendations to disable rank and class-card overlays, belt callouts, map displays, app reminders, and enemy badges; healer/talent badges are disabled and badge size is set to small.
