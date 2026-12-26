@@ -1,5 +1,12 @@
 # Change Log
 
+## 0.4.6
+
+- Restored the 60-second background refresh so Kenshokin re-imports the latest bounties and state changes from BankaiHub, WantedDeadOrDead, and HeadHunter while logged in, instead of only reading them at load/login. New companion posts received after login now appear on the Bounty Board without requiring a `/reload`.
+- Added uniform trusted kill credit for confirmed claims from **BankaiHub**, **WantedDeadOrDead**, and **HeadHunter**: reported killers automatically receive Beri and appear on both the **Bounty Hunters** and **World PvP** leaderboards (deduplicated per companion claim, target, and killer), with `Recorded by <Addon>` attribution shown in expanded subrow tooltips on both leaderboards.
+- Added 3-way payment routing: **BankaiHub** and **WantedDeadOrDead** bounties use Kenshokin's mail/obligation flow and push paid/confirmed updates back through the companion when loaded; **HeadHunter** bounties direct posters with HeadHunter loaded to pay natively; when the poster does not have the companion installed, Kenshokin handles payment via mail and syncs through peers only.
+- Reduced high-peer city stutters and Lua GC churn: cached online eligible gossip peers with in-place `sentAt` pruning, capped per-tick gossip envelope/relay bursts, short-circuited and throttled idle `ScoreSync.Tick()`, deduplicated incoming wire strings before decoding/dispatching, and added profiler wrappers for `Gossip.Tick` and `Transport` flush/discovery paths.
+
 ## 0.4.5
 
 - Fixed World PVP Nemesis tracking: losses update totals, nemeses sort by losses then most recent loss, local lists rebuild from enemy statistics and encounter history (including saved target loss counts) on login/reload, and corrected events sync to online peers after adapter imports. Received peer PvP rows persist locally, legacy `PVP_WINS` summaries merge into existing rows without wiping kills, nemeses, or KP, and cached score-sync streams restore missing rows.

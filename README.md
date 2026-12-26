@@ -16,7 +16,7 @@ Bounties, enemy sightings, map pins, and PvP scores for World of Warcraft: Forev
 ## Install
 
 1. [Install/Download from CurseForge.](https://www.curseforge.com/wow/addons/kenshokin-bounty-wanted)
-   Updated downloads will not be published here. Latest version [0.4.5](https://www.curseforge.com/wow/addons/kenshokin-bounty-wanted)
+   Updated downloads will not be published here. Latest version [0.4.6](https://www.curseforge.com/wow/addons/kenshokin-bounty-wanted)
 3. Put the `Kenshokin` folder in `Interface\AddOns`.
 4. Restart the game or type `/reload`.
 5. Open with `/kk`, the minimap button, or a key binding.
