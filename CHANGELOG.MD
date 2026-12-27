@@ -1,5 +1,14 @@
 # Change Log
 
+## 0.4.8
+
+- Reduced initial **Map** button stutter on Bounty Board listings: placed the selected target pin first and batched new map marker frame creation (`25`/frame via `C_Timer.After(0)`) with cancellation guards in `Pins.Sync()` (reusing pooled frames on subsequent opens), deferred the initial `OpenMapAPI.ShowWorld()` glide by one frame after `WorldMapFrame:Show()`, gated `OpenMap_ViewChanged` redraws to active tracked all-pin trails, and wrapped `ui.openMapTo` and `map.OpenMapDraw` in `Diagnostics`.
+- Added one-shot stale target pruning (`pruneStaleTargets`) in `DB.Init()` to remove `db.targets` (and matching `db.sightings`) entries older than 30 days that have no kills/deaths and are not referenced by KOS, `enemySightings`, active bounties (including guild bounty members), or `encounters`.
+- Class-colored Bounty Board poster names across main rows, subrows, and the detail pane by resolving unknown poster classes through companion adapters (`BankaiHub` profiles/rosters, plus `HeadHunter` if exposed), cached with `WANTED_CLASS_TTL` and skipping synthetic addon names.
+- Fixed forged self-attribution and relay-sender spoofing across sightings and imports: `TARGET_META` expanded from 13 to 14 fields (preserving legacy 12- and 13-field decoding) and rejects legacy sourceless `TARGET_META` spotter names from pre-0.4.8 peers; `S.ImportWire()` now uses `fields[8]` (with local-self validation) instead of the relay sender; `remember()` preserves local and source-bearing entries atomically and skips `byMe` heat on `shared` records; `Bounties.Import()`, `Bounties.ImportExternalPost()`, `Wanted.lua`, and `BankaiHub.lua` no longer substitute bounty posters or relay senders as sighting spotters.
+- Auto-repaired poisoned legacy `shared = true`, sourceless sightings in `DB.lua` — including multi-witness forged groups (e.g., `Akarias Groggins` / `Shlarpie Groggins` / `Nice Shyguy` at the same timestamp/coords) and matching `0/0` `enemySightings` rows — deduplicating identical repaired entries and preferring any genuine local or source-bearing entry.
+- Updated Enemy Statistics row tooltips to show both **`Source: <Full Character Name | Unknown>`** (actual spotter) and **`Addon: <Kenshokin | BankaiHub | WantedDeadOrDead | HeadHunter | Unknown>`** (recording addon), without defaulting external or legacy records to the local player or `Kenshokin`.
+
 ## 0.4.7
 
 - Fixed a peer-trimming regression at the `500`-peer cap: replaced forced per-message `Gossip.Trim(true)` in `Presence.Note()` with hysteresis (`MAX_PEERS + 50` ceiling, trimming back to `500` at most once every `30s`), eliminating the 4–6× allocation jump on incoming `CHAT_MSG_ADDON` / `BN_CHAT_MSG_ADDON` messages.
