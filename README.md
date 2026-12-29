@@ -193,7 +193,7 @@ Use **Set 3rd-party settings** in Kenshokin Settings to apply recommended compan
 
 ## Help
 
-[Discord](https://discord.com/invite/aP9CjWE) Ãƒâ€šÃ‚Â· [Report an issue](https://github.com/NiceShyGuy/Kenshokin/issues)
+[Discord](https://discord.com/invite/aP9CjWE) - [Report an issue](https://github.com/NiceShyGuy/Kenshokin/issues)
 
 ## Support
 
