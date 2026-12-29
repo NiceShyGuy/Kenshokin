@@ -4,6 +4,7 @@ REFERENCES.MD
 check_lua.py
 *test*.py
 tests/
+snds/
 docs
 README-CURSEFORGE.MD
 README-WOWINTERFACE.MD

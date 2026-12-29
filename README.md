@@ -16,7 +16,7 @@ Bounties, enemy sightings, map pins, and PvP scores for World of Warcraft: Forev
 ## Install
 
 1. [Install/Download from CurseForge.](https://www.curseforge.com/wow/addons/kenshokin-bounty-wanted)
-   Updated downloads will not be published here. Latest version [0.4.8](https://www.curseforge.com/wow/addons/kenshokin-bounty-wanted)
+   Updated downloads will not be published here. Latest version [0.4.9](https://www.curseforge.com/wow/addons/kenshokin-bounty-wanted)
 3. Put the `Kenshokin` folder in `Interface\AddOns`.
 4. Restart the game or type `/reload`.
 5. Open with `/kk`, the minimap button, or a key binding.
@@ -132,50 +132,68 @@ Kenshokin works on its own. These addons can provide additional bounty sources o
 
 - [Wanted: Dead or... Dead](https://www.curseforge.com/wow/addons/wanted-dead-or-dead)
 - [HeadHunter - Wanted: Dead or Alive](https://www.curseforge.com/wow/addons/headhunter-wanted-dead-or-alive)
-- [Bankai Hub](https://www.curseforge.com/wow/addons/bankai-hub) — some features require membership in a supported guild.
+- [Bankai Hub](https://www.curseforge.com/wow/addons/bankai-hub) -> some features require membership in a supported guild.
 - [Layer-Swap](https://www.curseforge.com/wow/addons/layer)
 - [OpenMap](https://www.curseforge.com/wow/addons/openmap)
 - [Shortest Path Forever](https://www.curseforge.com/wow/addons/shortest-path-forever)
 
-Use **Set 3rd-party settings** in Kenshokin Settings to apply recommended companion settings. It applies the following:
+Use **Set 3rd-party settings** in Kenshokin Settings to apply recommended companion settings and reload the UI so reload-dependent changes take effect.
 
 **Wanted: Dead or... Dead**
-- Alerts → Enemy Detection: detect enemy players — off
-- Alerts → Enemy Detection: auto-open nearby window — off
-- Alerts → Zone Fill Warning: skip enemy capital cities — off
-- Alerts → Alerts: alert for nothing, sound off, stealth alarm off
-- Alerts → Cards: death card off, calling cards off, revenge and evened toasts off, your record on enemy tooltips off
-- Alerts → When an enemy targets you: targeted warning off
-- Alerts → Sounds: enemy, KoS/bounty, stealth, and targeted sounds — none
-- Nearby Window → Window: background 25%, size 80%, hide after 10m
-- Nearby Window → Rows: compact layout, no row items
-- World PvP → Hotspots: rising-zone alerts off
-- Sharing and Display ? Sharing: alert others when you see a KoS or bounty ? off, carry bounty notices across factions off
-- Sharing and Display ? Display: enemies on world map off, bounty trails on world map off, tools page off
-- Sharing and Display → Kill proof and check: proof screenshots off
-- Sharing and Display → Maps: current stats on the map off
-- Fight Layer → Fight layer: off
-- Settings → Ranks → Where ranks show: Rank on nameplates, Rank over the target frame, Show the class card on enemy targets, Belt banners, and Belt animations — off
-- Settings → Ranks → Reading ranks: Read players' honorable kills — off
-- Settings → Sharing and display → Display: Show enemies on the world map, Show bounty trails on the world map, and Remind me about the Wanted app — off
-- Settings → Sharing and display → Nameplate badges: Badges above enemy players' nameplates, Bounty badge, Kill on Sight badge, Healer badges on enemies, Healer badges on friendly players, and Look at players' talents — off; Badge size — small
+- Warnings -> Enemies near me: off
+- Warnings -> TARGETED when an enemy targets me: off
+- Learning -> Tips card on my target: off
+- News and Notices → Raid changes and reminders: off
+- News and Notices → Raid starting question: off
+- News and Notices → Layer swap notice: off
+- Alerts -> Enemy Detection: detect enemy players: off
+- Alerts -> Enemy Detection: auto-open nearby window: off
+- Alerts -> Zone Fill Warning: skip enemy capital cities: off
+- Alerts -> Alerts: alert for nothing, sound: off, stealth alarm: off
+- Alerts -> Cards: death card: off, calling cards: off, revenge and evened toasts: off, your record on enemy tooltips: off
+- Alerts -> When an enemy targets you: targeted warning: off
+- Alerts -> Sounds: enemy, KoS/bounty, stealth, and targeted sounds -> none
+- Nearby Window -> Window: background 25%, size 80%, hide after 10m
+- Nearby Window -> Rows: compact layout, no row items
+- World PvP -> Hotspots: rising-zone alerts: off
+- Sharing and Display -> Sharing: alert others when you see a KoS or bounty: off, carry bounty notices across factions: off
+- Sharing and Display -> Display: enemies on world map: off, bounty trails on world map: off, tools page: off
+- Sharing and Display -> Kill proof and check: proof screenshots: off
+- Sharing and Display -> Maps: current stats on the map: off
+- Maps -> World maps: Your kills and deaths: off; Minimap: Kills and deaths on the minimap: off
+- Nameplates -> PvP ranks: Show PvP ranks: off
+- Enemy tips -> On the card: Live tips: off; Learning: tips card on my target: off
+- Alerts: sounds muted; Snooze all until I turn it back on
+- Alerts -> Screen warnings: enemy alerts: off, blacklist warnings: off, targeted warning: off with persistence and names: off, streak callouts: off, announce streaks to nobody
+- Alerts -> Cards and pop-ups: raid-forming toast: off; bounty news, challenge done, badge/medal/rank toasts, and duel challenge window: off
+- Alerts -> Sounds: targeted and kill-streak sounds: off
+- Alerts -> Quiet places: only PvP-flagged enemies: off, only when attackable: off, quiet on flight paths on, quiet in all zone types
+- Alerts -> Quiet in neutral towns: enemy alerts/TARGETED, other players' sightings, zone-fill warnings, Nearby window opening, and enemy tips all: off
+- Groups -> Tell me when a raid forms: off
+- Fight Layer -> Fight layer: off
+- Settings -> Ranks -> Where ranks show: Rank on nameplates, Rank over the target frame, Show the class card on enemy targets, Belt banners, and Belt animations: off
+- Settings -> Ranks -> Reading ranks: Read players' honorable kills: off
+- Settings -> Sharing and display -> Display: Show enemies on the world map, Show bounty trails on the world map, and Remind me about the Wanted app: off
+- Settings -> Sharing and display -> Nameplate badges: Badges above enemy players' nameplates, Bounty badge, Kill on Sight badge, Healer badges on enemies, Healer badges on friendly players, and Look at players' talents: off; Badge size: small
 
 **Bankai Hub**
-- Tell me about new posts → Shout-out banners (60s and epics): off
-- Enemies and the map → Enemy list: off
-- Enemies and the map → Enemy list sounds: off
-- Enemies and the map → Guild on my world map: off
+- Tell me about new posts -> Shout-out banners (60s and epics): off
+- Tell me about new posts -> Pop-ups for these: off
+- Enemies and the map -> Enemy list: off
+- Enemies and the map -> Remind me to /bow after a Horde kill: off
+- Enemies and the map -> Enemy list sounds: off
+- Enemies and the map -> Guild on my world map: off
 
 **HeadHunter - Wanted: Dead or Alive**
-- General → Alerts: alerts off, sound off, popups off, bully/deadbeat alerts off, duel spot alerts off
-- General → HeadHunterSync: screenshots off, relay on
-- Display → Display: PvP areas and WANTED skulls on the map on, WANTED tooltip line off, organizer/HeadHunter/bully/Deadbeat/gold bounty/Vendetta marks off, minimap button on
-- PvP → PvP areas: PvP alert and map mark range never, fights near me on, ask for a layer invite on
-- Raise a glass: popups off, sounds off, glasses raised to me off
+- General -> Alerts: alerts: off, sound: off, popups: off, bully/deadbeat alerts: off, Vendetta alerts: off, duel spot alerts: off
+- General -> HeadHunterSync: screenshots: off, relay on
+- Display -> Display: PvP areas and WANTED skulls on the map on, WANTED tooltip line: off, organizer/HeadHunter/bully/Deadbeat/gold bounty/Vendetta marks: off, minimap button on
+- PvP -> PvP areas: PvP alert and map mark range never, fights near me on, ask for a layer invite on
+- Raise a glass: popups: off, sounds: off, glasses raised to me: off
 
 ## Help
 
-[Discord](https://discord.com/invite/aP9CjWE) · [Report an issue](https://github.com/NiceShyGuy/Kenshokin/issues)
+[Discord](https://discord.com/invite/aP9CjWE) Ãƒâ€šÃ‚Â· [Report an issue](https://github.com/NiceShyGuy/Kenshokin/issues)
 
 ## Support
 
