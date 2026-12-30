@@ -1,5 +1,14 @@
 # Change Log
 
+## 0.5.2
+- Fixed false **Killing blow** win attribution on nearby enemy players the user never fought:
+  - Stopped marking nearby enemies as engaged solely because both the player and the enemy were in combat (e.g., fighting separate mobs). `recentEngaged` now requires the enemy to be your target or targeting you.
+  - Stopped `UNIT_DIED` and `CHAT_MSG_COMBAT_HOSTILE_DEATH` from crediting a win based solely on recent combat proximity; `UNIT_DIED` still feeds `recentDeaths` for legitimate HK assist matching.
+  - Removed the `handlePartyKill()` fallback that credited a dead enemy player when you killed an NPC/mob (`Creature-` GUID).
+  - Added `assist = "Assist"` to map encounter tooltip labels (`Map/Pins.lua`) and tagged `CHAT_MSG_COMBAT_HONOR_GAIN` wins as `"assist"`.
+- Restored single-click row selection on the **World PVP** leaderboard.
+- Fixed existing **Kenshokin** bounties disappearing from the Bounty Board (leaving only the **BankaiHub** copy and disabling double-click editing) when the target lacked `race`/`faction` metadata or used an unmapped race: `Util.IsHuntableBounty()` now resolves `origin == "kenshokin"` via `TargetFaction()`, matching `wanted` and `headhunter`, while still rejecting known same-faction targets and keeping `B.Post()` strict.
+
 ## 0.5.1
 - Fixed the **Nearby** window failing to update and resize live during combat: moved secure `/targetexact` targeting buttons and their combat click blockers onto a separate `UIParent`-owned overlay (`KenshokinNearbyClickLayer`), matching `WantedDeadOrDead_Nearby`, so `KenshokinNearbyFrame`, `listScroll`, `listChild`, and `displayRows` have no protected children and can render new nameplate/mouseover enemies and resize immediately mid-combat.
 - Added `isEnemyOrOppositeFaction()` checks in `UI/Nearby.lua` so opposite-faction players are detected even when `UnitIsEnemy()` returns `false` on unflagged or sanctuary-transition states, matching `BankaiHub/Scout.lua` and `WantedDeadOrDead/Recorder.lua`.
