@@ -1,5 +1,11 @@
 # Change Log
 
+## 0.5.1
+- Fixed the **Nearby** window failing to update and resize live during combat: moved secure `/targetexact` targeting buttons and their combat click blockers onto a separate `UIParent`-owned overlay (`KenshokinNearbyClickLayer`), matching `WantedDeadOrDead_Nearby`, so `KenshokinNearbyFrame`, `listScroll`, `listChild`, and `displayRows` have no protected children and can render new nameplate/mouseover enemies and resize immediately mid-combat.
+- Added `isEnemyOrOppositeFaction()` checks in `UI/Nearby.lua` so opposite-faction players are detected even when `UnitIsEnemy()` returns `false` on unflagged or sanctuary-transition states, matching `BankaiHub/Scout.lua` and `WantedDeadOrDead/Recorder.lua`.
+- Fixed `KenshokinNearbyClickLayer` alignment across UI scale changes, dragging, resizing, scrolling, and hide events; deferred `SetClampedToScreen` changes and scroll-offset shifts while secure click buttons are active in combat; and allowed right-click KOS/bounty/ignore and tooltips directly on newly added combat display rows.
+- Removed a stray `recordRecentDeath(key, name, ...)` call in `scanPetUnit()` where `name` was undefined (`ownerName` is used for pet owners).
+
 ## 0.5.0
 - Removed protected channel-list UI calls from roster refresh; Kenshokin now reads the channel roster passively without selecting a channel or printing its member list.
 - Fixed Bankai Hub bounty sighting sync to use the installed addon's saved last-seen data and `E~` broadcast; initial bounty posts and reason edits now share recent target coordinates and available class/level/guild data even though Bankai Hub does not expose `Scout.SeedSighting()`.
