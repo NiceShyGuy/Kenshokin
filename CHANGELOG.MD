@@ -1,5 +1,14 @@
 # Change Log
 
+## 0.5.3
+- Fixed `groupRoute()` in `Net/Transport.lua` to check `LE_PARTY_CATEGORY_HOME` vs. `LE_PARTY_CATEGORY_INSTANCE` so Kenshokin never sends `PARTY`/`RAID` addon messages inside instance-only or queued battleground groups (preventing `"You aren't in a party."` system messages).
+- Hardened offline/missing peer handling in `Net/Transport.lua` and `Net/Gossip.lua` to prevent repeated whispers and `"No player named '<name>' is currently playing."` errors:
+  - Added `markTargetOffline()` to record `T.offline[key]`, purge queued direct whispers for that target, clear peer/roster/recipient entries, and call `Gossip.MarkOffline()`.
+  - Gated `T.Send()`, `T.GreetPeer()`, and `T.FlushDirect()` on `isOffline(key)` (returning `"target_offline"` / dropping queued items immediately on failure), and cleared `T.offline[key]` when real inbound traffic arrives via `T.AddRecipient(name, true)`.
+  - Added `Gossip.MarkOffline(name)` to remove missing peers from gossip candidates and drop their queued `RELAY` items, and updated `Gossip.Tick()` to drop `"target_offline"` relays instead of stalling the queue.
+- Guarded `info.isSelf` and `info.presence` with `not isSecretValue(...)` in `T.DiscoverClubs()` (`Net/Transport.lua`) to fix secret-value comparison errors when browsing communities inside battlegrounds.
+- Gated battleground kill streaks in `World/KillStreak.lua` on `UnitAffectingCombat("player")` so out-of-combat proximity honorable kills no longer trigger callouts (the HK baseline still updates so they do not burst on the next fight).
+
 ## 0.5.2
 - Fixed false **Killing blow** win attribution on nearby enemy players the user never fought:
   - Stopped marking nearby enemies as engaged solely because both the player and the enemy were in combat (e.g., fighting separate mobs). `recentEngaged` now requires the enemy to be your target or targeting you.
